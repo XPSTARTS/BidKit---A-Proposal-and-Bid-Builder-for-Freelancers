@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>{{ proposal.title }}</title>
+  <style>
+    @page { size: A4; margin: 0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', Inter, Arial, sans-serif;
+      color: #1e293b;
+      background: #ffffff;
+      font-size: 10.5pt;
+      line-height: 1.55;
+      --accent: {{ proposal.accent_color }};
+    }
+    .page {
+      width: 210mm;
+      min-height: 297mm;
+      padding: 18mm 18mm 20mm 18mm;
+      position: relative;
+      background: #fff;
+    }
+    .section { margin-top: 18px; }
+    .section-title {
+      font-size: 11pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+      margin-bottom: 8px;
+    }
+    .prose { white-space: pre-line; color: #334155; }
+    .diagram-box {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border: 1px solid #cbd5e1;
+      border-left: 4px solid var(--accent);
+      background: #f8fafc;
+      border-radius: 4px;
+    }
+    .diagram-box pre {
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 8.5pt;
+      line-height: 1.35;
+      overflow-x: hidden;
+      white-space: pre;
+    }
+    table.pricing {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+      font-size: 9.8pt;
+    }
+    table.pricing th {
+      background: var(--accent);
+      color: #ffffff;
+      text-align: left;
+      padding: 8px 10px;
+      font-weight: 600;
+    }
+    table.pricing td {
+      padding: 8px 10px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    table.pricing td.num, table.pricing th.num { text-align: right; }
+    .totals {
+      width: 260px;
+      margin-left: auto;
+      margin-top: 12px;
+      font-size: 9.8pt;
+    }
+    .totals-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 4px 0;
+      color: #475569;
+    }
+    .totals-row.grand {
+      border-top: 2px solid var(--accent);
+      margin-top: 6px;
+      padding-top: 8px;
+      font-size: 11.5pt;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .footer-signoff {
+      margin-top: 28px;
+      padding-top: 14px;
+      border-top: 1px solid #cbd5e1;
+      display: flex;
+      justify-content: space-between;
+      font-size: 9pt;
+      color: #64748b;
+    }
+    {% block extra_css %}{% endblock %}
+  </style>
+</head>
+<body>
+  <div class="page">
+    {% block header %}{% endblock %}
+
+    <div class="section">
+      <div class="section-title">1. Project Scope &amp; Objectives</div>
+      <div class="prose">{{ proposal.scope }}</div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">2. Key Deliverables</div>
+      <div class="prose">{{ proposal.deliverables }}</div>
+    </div>
+
+    {% if proposal.visual_type != 'none' and proposal.diagram_code %}
+    <div class="diagram-box">
+      <div class="section-title" style="margin-bottom:4px;">Architecture &amp; Workflow Blueprint</div>
+      <pre>{{ proposal.diagram_code }}</pre>
+    </div>
+    {% endif %}
+
+    <div class="section">
+      <div class="section-title">3. Estimated Timeline</div>
+      <div class="prose">{{ proposal.timeline }}</div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">4. Investment &amp; Pricing ({{ proposal.pricing_type | capitalize }})</div>
+      <table class="pricing">
+        <thead>
+          <tr>
+            <th>Description</th>
+            <th class="num">{{ 'Hours' if proposal.pricing_type == 'hourly' else 'Qty' }}</th>
+            <th class="num">{{ 'Rate ($)' if proposal.pricing_type == 'hourly' else 'Unit Price ($)' }}</th>
+            <th class="num">Amount ($)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in proposal.items %}
+          <tr>
+            <td>{{ item.description }}{% if item.milestone_date %} <small style="color:#64748b;">({{ item.milestone_date }})</small>{% endif %}</td>
+            <td class="num">{{ "%.2f"|format(item.quantity) }}</td>
+            <td class="num">${{ "%.2f"|format(item.unit_price) }}</td>
+            <td class="num">${{ "%.2f"|format(item.quantity * item.unit_price) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+
+      <div class="totals">
+        <div class="totals-row"><span>Subtotal</span><span>${{ "%.2f"|format(proposal.subtotal) }}</span></div>
+        {% if proposal.discount > 0 %}
+        <div class="totals-row"><span>Discount</span><span>-${{ "%.2f"|format(proposal.discount) }}</span></div>
+        {% endif %}
+        <div class="totals-row"><span>Tax ({{ "%.2f"|format(proposal.tax_rate) }}%)</span><span>${{ "%.2f"|format(tax_amount) }}</span></div>
+        <div class="totals-row grand"><span>Total Investment</span><span>${{ "%.2f"|format(proposal.total) }}</span></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">5. Terms &amp; Conditions</div>
+      <div class="prose">{{ proposal.terms }}</div>
+    </div>
+
+    <div class="footer-signoff">
+      <div>Prepared by: <strong>{{ owner.name }}</strong> ({{ owner.email }})</div>
+      <div>Prepared for: <strong>{{ client.name }}</strong>{% if client.company %} — {{ client.company }}{% endif %}</div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{% extends "base_a4.html" %}
+{% block extra_css %}
+  .formal-head { text-align: center; padding-bottom: 12px; border-bottom: 3px double var(--accent); }
+  .formal-head h1 { font-size: 19pt; color: #0f172a; letter-spacing: 0.02em; }
+  .formal-sub { font-size: 9pt; color: #475569; margin-top: 4px; }
+{% endblock %}
+{% block header %}
+  <div class="formal-head">
+    <div style="font-size:8.5pt; color:var(--accent); font-weight:700; letter-spacing:0.15em;">STATEMENT OF WORK &amp; PROPOSAL</div>
+    <h1>{{ proposal.title }}</h1>
+    <div class="formal-sub">Submitted to {{ client.name }}{% if client.company %}, {{ client.company }}{% endif %} | {{ generated_date }}</div>
+  </div>
+{% endblock %}

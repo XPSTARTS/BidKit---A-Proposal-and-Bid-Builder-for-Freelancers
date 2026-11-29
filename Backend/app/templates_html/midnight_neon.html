@@ -1,0 +1,14 @@
+{% extends "base_a4.html" %}
+{% block extra_css %}
+  .hero { background: #0d0d1a; color: #f8fafc; padding: 20px 22px; border-radius: 6px; border-bottom: 4px solid var(--accent); }
+  .pill { display: inline-block; background: var(--accent); color: #0d0d1a; font-weight: 700; font-size: 8pt; padding: 2px 9px; border-radius: 99px; text-transform: uppercase; letter-spacing: 0.08em; }
+  .hero h1 { font-size: 19pt; margin-top: 8px; color: #ffffff; }
+  .hero-sub { margin-top: 6px; font-size: 9pt; color: #94a3b8; }
+{% endblock %}
+{% block header %}
+  <div class="hero">
+    <span class="pill">Technical Proposal</span>
+    <h1>{{ proposal.title }}</h1>
+    <div class="hero-sub">Prepared for {{ client.name }}{% if client.company %} ({{ client.company }}){% endif %} &bull; {{ generated_date }}</div>
+  </div>
+{% endblock %}

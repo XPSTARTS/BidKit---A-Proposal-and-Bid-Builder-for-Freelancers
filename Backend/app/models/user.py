@@ -9,6 +9,7 @@ from app.core.database import Base
 
 if TYPE_CHECKING:
     from app.models.client import Client
+    from app.models.proposal import Proposal
 
 
 class UserRole(str, Enum):
@@ -49,6 +50,11 @@ class User(Base):
 
     clients: Mapped[list["Client"]] = relationship(
         "Client",
+        back_populates="owner",
+        cascade="all, delete-orphan",
+    )
+    proposals: Mapped[list["Proposal"]] = relationship(
+        "Proposal",
         back_populates="owner",
         cascade="all, delete-orphan",
     )

@@ -1,0 +1,16 @@
+{% extends "base_a4.html" %}
+{% block extra_css %}
+  .blueprint-head { background: #f8fafc; border: 1px solid #cbd5e1; border-left: 6px solid var(--accent); padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; }
+  .blueprint-head h1 { font-size: 17pt; color: #0f172a; }
+  .badge { border: 1.5px solid var(--accent); color: var(--accent); padding: 4px 10px; font-size: 8.5pt; font-weight: 700; border-radius: 4px; }
+{% endblock %}
+{% block header %}
+  <div class="blueprint-head">
+    <div>
+      <div style="font-size:8pt; color:#64748b; text-transform:uppercase; font-weight:700;">Delivery &amp; Sprint Plan</div>
+      <h1>{{ proposal.title }}</h1>
+      <div style="font-size:9pt; color:#475569; margin-top:2px;">For {{ client.name }}{% if client.company %} ({{ client.company }}){% endif %}</div>
+    </div>
+    <div class="badge">{{ generated_date }}</div>
+  </div>
+{% endblock %}

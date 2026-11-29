@@ -7,6 +7,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
 if TYPE_CHECKING:
+    from app.models.proposal import Proposal
     from app.models.user import User
 
 
@@ -38,3 +39,8 @@ class Client(Base):
     )
 
     owner: Mapped["User"] = relationship("User", back_populates="clients")
+    proposals: Mapped[list["Proposal"]] = relationship(
+        "Proposal",
+        back_populates="client",
+        cascade="all, delete-orphan",
+    )

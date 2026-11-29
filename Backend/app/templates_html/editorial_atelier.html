@@ -1,0 +1,13 @@
+{% extends "base_a4.html" %}
+{% block extra_css %}
+  .page { border-left: 10px solid var(--accent); }
+  .atelier-head { padding-bottom: 14px; border-bottom: 1px dashed #cbd5e1; }
+  .atelier-head h1 { font-family: Georgia, serif; font-size: 22pt; color: #0f172a; font-weight: 400; }
+  .atelier-meta { margin-top: 6px; font-size: 9.5pt; color: var(--accent); font-weight: 600; }
+{% endblock %}
+{% block header %}
+  <div class="atelier-head">
+    <h1>{{ proposal.title }}</h1>
+    <div class="atelier-meta">Client: {{ client.name }}{% if client.company %} &mdash; {{ client.company }}{% endif %} &bull; {{ generated_date }}</div>
+  </div>
+{% endblock %}
