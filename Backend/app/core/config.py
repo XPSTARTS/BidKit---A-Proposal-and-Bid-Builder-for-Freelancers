@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str = ""
 
     ADMIN_NAME: str = "BidKit Owner"
-    ADMIN_EMAIL: str = "owner@bidkit.local"
+    ADMIN_EMAIL: str = "owner@bidkit.com"
     ADMIN_PASSWORD: str = "Admin@BidKit2026!"
 
     # Tier Rate Limits
