@@ -6,9 +6,16 @@ class BidKitException(Exception):
     status_code: int = status.HTTP_400_BAD_REQUEST
     error_code: str = "BAD_REQUEST"
 
-    def __init__(self, message: str, details: dict | None = None):
+    def __init__(
+        self,
+        message: str,
+        details: dict | None = None,
+        status_code: int | None = None,
+    ):
         self.message = message
         self.details = details or {}
+        if status_code is not None:
+            self.status_code = status_code
         super().__init__(message)
 
 

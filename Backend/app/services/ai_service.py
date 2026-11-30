@@ -205,18 +205,22 @@ class AIService:
                 )
                 if response.parsed is not None:
                     return response.parsed, model_name
+                if response.text:
+                    return schema.model_validate_json(response.text), model_name
             except APIError as exc:
                 last_error = exc
-                if exc.code in (429, 503):
+                if exc.code in (404, 429, 503):
                     continue
                 raise BidKitException(
                     f"Gemini API error ({exc.code}): {exc.message}",
+                    details={"model": model_name, "upstream_code": exc.code},
                     status_code=502,
                 ) from exc
 
         raise BidKitException(
-            "AI service is temporarily busy across primary and fallback models. Please retry shortly.",
+            "AI service could not complete generation across primary and fallback models.",
             details={"upstream_error": str(last_error)},
+            status_code=502,
         )
 
     def generate_proposal(
