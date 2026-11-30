@@ -6,7 +6,7 @@ from app.core.config import settings
 from app.core.database import Base, SessionLocal, engine
 from app.core.exceptions import register_exception_handlers
 from app.models import client, generation_log, proposal, template, user  # noqa: F401
-from app.routers import auth, clients, proposals, templates
+from app.routers import ai, auth, clients, proposals, templates
 from app.services.auth_service import AuthService
 from app.services.template_service import TemplateService
 
@@ -42,6 +42,7 @@ app.include_router(auth.router, prefix="/api/v1")
 app.include_router(clients.router, prefix="/api/v1")
 app.include_router(templates.router, prefix="/api/v1")
 app.include_router(proposals.router, prefix="/api/v1")
+app.include_router(ai.router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["Health"])
