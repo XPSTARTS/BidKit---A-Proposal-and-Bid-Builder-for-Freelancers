@@ -48,6 +48,10 @@ class QuotaExceededError(BidKitException):
     status_code = status.HTTP_429_TOO_MANY_REQUESTS
     error_code = "QUOTA_EXCEEDED"
 
+class ExportError(BidKitException):
+    status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+    error_code = "EXPORT_ERROR"
+
 
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(BidKitException)

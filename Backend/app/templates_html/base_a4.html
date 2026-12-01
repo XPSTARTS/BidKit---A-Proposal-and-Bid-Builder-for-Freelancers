@@ -110,10 +110,14 @@
       <div class="prose">{{ proposal.deliverables }}</div>
     </div>
 
-    {% if proposal.visual_type != 'none' and proposal.diagram_code %}
+    {% if proposal.visual_type != 'none' and (mermaid_svg or proposal.diagram_code) %}
     <div class="diagram-box">
-      <div class="section-title" style="margin-bottom:4px;">Architecture &amp; Workflow Blueprint</div>
-      <pre>{{ proposal.diagram_code }}</pre>
+      <div class="section-title" style="margin-bottom:6px;">Architecture &amp; Workflow Blueprint</div>
+      {% if mermaid_svg %}
+        <div style="text-align:center; padding:6px 0;">{{ mermaid_svg | safe }}</div>
+      {% else %}
+        <pre>{{ proposal.diagram_code }}</pre>
+      {% endif %}
     </div>
     {% endif %}
 
