@@ -1,32 +1,52 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from pathlib import Path
+from urllib.parse import quote
 
-from jinja2 import Environment, FileSystemLoader, select_autoescape
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import NotFoundError, PermissionDeniedError, ValidationError
-from app.models.proposal import Proposal, ProposalItem
+from app.models.proposal import Proposal, ProposalItem, ProposalStatus
 from app.models.user import User
 from app.repositories.client_repository import ClientRepository
 from app.repositories.proposal_repository import ProposalRepository
 from app.repositories.template_repository import TemplateRepository
-from app.schemas.proposal import ProposalCreate, ProposalItemCreate, ProposalResponse, ProposalUpdate
-from app.services.pricing_engine import LineItemInput, PricingEngine
-
-TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates_html"
-jinja_env = Environment(
-    loader=FileSystemLoader(str(TEMPLATES_DIR)),
-    autoescape=select_autoescape(["html"]),
+from app.schemas.proposal import (
+    EmailDraftResponse,
+    ProposalCreate,
+    ProposalItemCreate,
+    ProposalLiveTextUpdate,
+    ProposalResponse,
+    ProposalUpdate,
 )
+from app.services.exporter_service import ExportedFile, PdfExporter
+from app.services.pricing_engine import LineItemInput, PricingEngine
 
 
 class ProposalService:
+    FOLLOWUP_THRESHOLD_DAYS = 5
+
     def __init__(self, db: Session):
         self.db = db
         self.repo = ProposalRepository(db)
         self.client_repo = ClientRepository(db)
         self.template_repo = TemplateRepository(db)
+        self.pdf_exporter = PdfExporter()
+
+    def _to_response(self, proposal: Proposal) -> ProposalResponse:
+        dto = ProposalResponse.model_validate(proposal)
+        if proposal.status == ProposalStatus.SENT.value and proposal.sent_at is not None:
+            sent_dt = (
+                proposal.sent_at.replace(tzinfo=timezone.utc)
+                if proposal.sent_at.tzinfo is None
+                else proposal.sent_at
+            )
+            elapsed = datetime.now(timezone.utc) - sent_dt
+            dto.days_since_sent = max(0, elapsed.days)
+            dto.needs_followup = elapsed > timedelta(days=self.FOLLOWUP_THRESHOLD_DAYS)
+        else:
+            dto.days_since_sent = None
+            dto.needs_followup = False
+        return dto
 
     def _get_owned_proposal(self, proposal_id: int, current_user: User) -> Proposal:
         proposal = self.repo.get_by_id(proposal_id)
@@ -93,7 +113,7 @@ class ProposalService:
             items=self._build_item_models(payload.items),
         )
         saved = self.repo.save(proposal)
-        return ProposalResponse.model_validate(saved)
+        return self._to_response(saved)
 
     def list_proposals(
         self,
@@ -102,11 +122,11 @@ class ProposalService:
         search: str | None = None,
     ) -> list[ProposalResponse]:
         proposals = self.repo.list_by_user(current_user.id, status=status, search=search)
-        return [ProposalResponse.model_validate(p) for p in proposals]
+        return [self._to_response(p) for p in proposals]
 
     def get_proposal(self, current_user: User, proposal_id: int) -> ProposalResponse:
         proposal = self._get_owned_proposal(proposal_id, current_user)
-        return ProposalResponse.model_validate(proposal)
+        return self._to_response(proposal)
 
     def update_proposal(
         self,
@@ -131,7 +151,6 @@ class ProposalService:
         if "visual_type" in updates and updates["visual_type"] is not None:
             proposal.visual_type = updates["visual_type"].value
 
-        # Recalculate pricing on backend whenever items, pricing_type, tax_rate, or discount change
         if payload.items is not None:
             self.repo.replace_items(proposal, self._build_item_models(payload.items))
 
@@ -157,7 +176,33 @@ class ProposalService:
         proposal.total = pricing.total
 
         saved = self.repo.save(proposal)
-        return ProposalResponse.model_validate(saved)
+        return self._to_response(saved)
+
+    def apply_live_text_edit(
+        self,
+        current_user: User,
+        proposal_id: int,
+        payload: ProposalLiveTextUpdate,
+    ) -> ProposalResponse:
+        proposal = self._get_owned_proposal(proposal_id, current_user)
+        updates = payload.model_dump(exclude_unset=True)
+        for field in ("title", "scope", "deliverables", "timeline", "terms", "diagram_code"):
+            if field in updates and updates[field] is not None:
+                val = updates[field]
+                setattr(proposal, field, val.strip() if isinstance(val, str) else val)
+        saved = self.repo.save(proposal)
+        return self._to_response(saved)
+
+    def transition_status(
+        self,
+        current_user: User,
+        proposal_id: int,
+        new_status: ProposalStatus,
+    ) -> ProposalResponse:
+        proposal = self._get_owned_proposal(proposal_id, current_user)
+        proposal.transition_to(new_status)
+        saved = self.repo.save(proposal)
+        return self._to_response(saved)
 
     def delete_proposal(self, current_user: User, proposal_id: int) -> None:
         proposal = self._get_owned_proposal(proposal_id, current_user)
@@ -165,13 +210,40 @@ class ProposalService:
 
     def render_proposal_html(self, current_user: User, proposal_id: int) -> str:
         proposal = self._get_owned_proposal(proposal_id, current_user)
-        template = jinja_env.get_template(proposal.template.layout_file)
-        taxable = Decimal(proposal.subtotal) - Decimal(proposal.discount)
-        tax_amount = (taxable * (Decimal(proposal.tax_rate) / Decimal("100"))).quantize(Decimal("0.01"))
-        return template.render(
-            proposal=proposal,
-            client=proposal.client,
-            owner=current_user,
-            tax_amount=tax_amount,
-            generated_date=datetime.now(timezone.utc).strftime("%B %d, %Y"),
+        return self.pdf_exporter.build_html(proposal, current_user)
+
+    def export_pdf(self, current_user: User, proposal_id: int) -> ExportedFile:
+        proposal = self._get_owned_proposal(proposal_id, current_user)
+        exported = self.pdf_exporter.export(proposal, current_user)
+
+        if proposal.status == ProposalStatus.DRAFT.value:
+            proposal.transition_to(ProposalStatus.EXPORTED)
+            self.repo.save(proposal)
+
+        return exported
+
+    def build_email_draft(self, current_user: User, proposal_id: int) -> EmailDraftResponse:
+        proposal = self._get_owned_proposal(proposal_id, current_user)
+        client = proposal.client
+
+        subject = f"Project Proposal: {proposal.title}"
+        body = (
+            f"Hi {client.name},\n\n"
+            f"Please find attached our project proposal for \"{proposal.title}\".\n\n"
+            f"Summary:\n"
+            f"- Estimated Timeline: {proposal.timeline.splitlines()[0] if proposal.timeline else 'As outlined in proposal'}\n"
+            f"- Total Investment: ${proposal.total:,.2f} ({proposal.pricing_type.capitalize()})\n\n"
+            f"I would be happy to walk through any details or answer questions at your convenience.\n\n"
+            f"Best regards,\n"
+            f"{current_user.name}"
+        )
+        mailto_url = f"mailto:{quote(client.email)}?subject={quote(subject)}&body={quote(body)}"
+
+        return EmailDraftResponse(
+            proposal_id=proposal.id,
+            recipient_email=client.email,
+            recipient_name=client.name,
+            subject=subject,
+            body=body,
+            mailto_url=mailto_url,
         )
