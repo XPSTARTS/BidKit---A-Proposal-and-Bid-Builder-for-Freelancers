@@ -7,6 +7,8 @@ from app.models.proposal import PricingType, ProposalStatus, VisualType
 
 
 class TemplateResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     slug: str
     name: str
@@ -16,25 +18,24 @@ class TemplateResponse(BaseModel):
     default_accent_color: str
     is_active: bool
 
-    model_config = ConfigDict(from_attributes=True)
-
 
 class ProposalItemCreate(BaseModel):
-    description: str = Field(..., min_length=1, max_length=255)
-    quantity: Decimal = Field(..., gt=0, examples=[1])
-    unit_price: Decimal = Field(..., ge=0, examples=[1200.00])
-    milestone_date: str | None = Field(default=None, max_length=50, examples=["Week 2"])
+    description: str = Field(..., min_length=1, max_length=300)
+    quantity: Decimal = Field(..., gt=0)
+    unit_price: Decimal = Field(..., ge=0)
+    milestone_date: str | None = Field(default=None, max_length=100)
+    sort_order: int = 0
 
 
 class ProposalItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     description: str
     quantity: Decimal
     unit_price: Decimal
     milestone_date: str | None
     sort_order: int
-
-    model_config = ConfigDict(from_attributes=True)
 
 
 class ProposalCreate(BaseModel):
@@ -44,8 +45,8 @@ class ProposalCreate(BaseModel):
     scope: str = Field(..., min_length=10)
     deliverables: str = Field(..., min_length=5)
     timeline: str = Field(..., min_length=3)
-    terms: str = Field(default="50% upfront upon acceptance, 50% upon final delivery.")
-    accent_color: str | None = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
+    terms: str = Field(..., min_length=3)
+    accent_color: str = Field(default="#0F172A", pattern=r"^#[0-9A-Fa-f]{6}$")
     visual_type: VisualType = VisualType.NONE
     diagram_code: str | None = None
     pricing_type: PricingType = PricingType.FIXED
@@ -58,7 +59,6 @@ class ProposalUpdate(BaseModel):
     client_id: int | None = None
     template_id: int | None = None
     title: str | None = Field(default=None, min_length=3, max_length=200)
-    # Aligned with ProposalCreate to prevent creating invalid states via update.
     scope: str | None = Field(default=None, min_length=10)
     deliverables: str | None = Field(default=None, min_length=5)
     timeline: str | None = Field(default=None, min_length=3)
@@ -69,20 +69,21 @@ class ProposalUpdate(BaseModel):
     pricing_type: PricingType | None = None
     tax_rate: Decimal | None = Field(default=None, ge=0, le=100)
     discount: Decimal | None = Field(default=None, ge=0)
-    # `min_length=1` prevents an update from wiping out all line items.
-    items: list[ProposalItemCreate] | None = Field(default=None, min_length=1)
+    items: list[ProposalItemCreate] | None = None
 
 
-class ClientBrief(BaseModel):
+class ProposalClientSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     name: str
     email: str
-    company: str | None
-
-    model_config = ConfigDict(from_attributes=True)
+    company: str | None = None
 
 
 class ProposalResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     user_id: int
     client_id: int
@@ -93,24 +94,23 @@ class ProposalResponse(BaseModel):
     timeline: str
     terms: str
     accent_color: str
-    # Use the actual enums instead of bare `str` for proper validation/serialization.
-    visual_type: VisualType
+    visual_type: str
     diagram_code: str | None
-    pricing_type: PricingType
+    pricing_type: str
     subtotal: Decimal
     tax_rate: Decimal
     discount: Decimal
     total: Decimal
-    status: ProposalStatus
+    status: str
     created_at: datetime
     updated_at: datetime
     exported_at: datetime | None
     sent_at: datetime | None
-    client: ClientBrief
+    needs_followup: bool = False
+    days_since_sent: int | None = None
+    client: ProposalClientSummary
     template: TemplateResponse
     items: list[ProposalItemResponse]
-
-    model_config = ConfigDict(from_attributes=True)
 
 
 class ProposalLiveTextUpdate(BaseModel):

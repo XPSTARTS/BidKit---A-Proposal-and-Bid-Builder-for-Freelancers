@@ -6,6 +6,10 @@ import { AppShell } from "./components/layout/AppShell";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ClientsPage } from "./pages/ClientsPage";
+import { ProposalsPage } from "./pages/ProposalsPage";
+import { ProposalBuilderPage } from "./pages/ProposalBuilderPage";
+import { ProposalEditorPage } from "./pages/ProposalEditorPage";
+import { AdminPanelPage } from "./pages/AdminPanelPage";
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
@@ -19,11 +23,13 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
   return user ? <>{children}</> : <Navigate to="/login" replace />;
 };
 
-const PlaceholderPage: React.FC<{ title: string }> = ({ title }) => (
-  <div className="rounded-xl bg-white border border-slate-200 p-8 text-sm text-slate-600">
-    <strong>{title}</strong> — Ready to connect in Step 7B.
-  </div>
-);
+const AdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user } = useAuth();
+  if (!user || user.role !== "admin") {
+    return <Navigate to="/" replace />;
+  }
+  return <>{children}</>;
+};
 
 export const App: React.FC = () => {
   const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
@@ -44,10 +50,17 @@ export const App: React.FC = () => {
             >
               <Route index element={<DashboardPage />} />
               <Route path="clients" element={<ClientsPage />} />
-              <Route path="proposals" element={<PlaceholderPage title="Proposals List" />} />
-              <Route path="proposals/new" element={<PlaceholderPage title="AI Proposal Builder" />} />
-              <Route path="proposals/:id/editor" element={<PlaceholderPage title="Live A4 Editor" />} />
-              <Route path="admin" element={<PlaceholderPage title="Owner / Admin Panel" />} />
+              <Route path="proposals" element={<ProposalsPage />} />
+              <Route path="proposals/new" element={<ProposalBuilderPage />} />
+              <Route path="proposals/:id/editor" element={<ProposalEditorPage />} />
+              <Route
+                path="admin"
+                element={
+                  <AdminRoute>
+                    <AdminPanelPage />
+                  </AdminRoute>
+                }
+              />
             </Route>
           </Routes>
         </BrowserRouter>
