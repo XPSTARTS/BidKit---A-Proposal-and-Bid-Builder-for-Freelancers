@@ -11,6 +11,10 @@ class AdminLoginRequest(BaseModel):
     email: EmailStr
     password: str
 
+class GitHubAuthRequest(BaseModel):
+    code: str = Field(..., min_length=4, description="Temporary OAuth code from GitHub callback")
+    redirect_uri: str | None = None
+
 
 class QuotaStatus(BaseModel):
     plan_tier: str

@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     ADMIN_EMAIL: str = "owner@bidkit.com"
     ADMIN_PASSWORD: str = "Admin@BidKit2026!"
 
+    GOOGLE_CLIENT_ID: str = ""
+    GITHUB_CLIENT_ID: str = ""
+    GITHUB_CLIENT_SECRET: str = ""
+    GITHUB_REDIRECT_URI: str = "http://localhost:5173/auth/github/callback"
+    
     # Tier Rate Limits
     FREE_HOURLY_LIMIT: int = 4
     FREE_DAILY_LIMIT: int = 15

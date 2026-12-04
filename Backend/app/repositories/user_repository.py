@@ -20,6 +20,9 @@ class UserRepository:
     def get_by_google_sub(self, google_sub: str) -> User | None:
         return self.db.scalar(select(User).where(User.google_sub == google_sub))
 
+    def get_by_github_id(self, github_id: str) -> User | None:
+        return self.db.scalar(select(User).where(User.github_id == github_id))
+
     def upsert_google_user(
         self,
         google_sub: str,

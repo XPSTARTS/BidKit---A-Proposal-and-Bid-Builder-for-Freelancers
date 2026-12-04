@@ -1,3 +1,5 @@
+import requests
+
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -75,4 +77,92 @@ def verify_google_oauth_token(raw_id_token: str) -> dict[str, Any]:
         "email": id_info["email"].lower(),
         "name": id_info.get("name") or id_info["email"].split("@")[0],
         "avatar_url": id_info.get("picture"),
+    }
+
+def exchange_github_oauth_code(
+    code: str, redirect_uri: str | None = None
+) -> dict[str, str | None]:
+    """Exchanges a GitHub OAuth authorization code for verified user profile details."""
+    if not settings.GITHUB_CLIENT_ID or not settings.GITHUB_CLIENT_SECRET:
+        raise AuthenticationError("GitHub OAuth is not configured on the server.")
+
+    try:
+        token_res = requests.post(
+            "https://github.com/login/oauth/access_token",
+            headers={"Accept": "application/json"},
+            json={
+                "client_id": settings.GITHUB_CLIENT_ID,
+                "client_secret": settings.GITHUB_CLIENT_SECRET,
+                "code": code,
+                "redirect_uri": redirect_uri or settings.GITHUB_REDIRECT_URI,
+            },
+            timeout=10,
+        )
+        token_data = token_res.json()
+    except Exception as exc:
+        raise AuthenticationError(
+            "Failed to communicate with GitHub OAuth.",
+            details={"reason": str(exc)},
+        ) from exc
+
+    gh_token = token_data.get("access_token")
+    if not gh_token:
+        raise AuthenticationError(
+            token_data.get("error_description") or "Invalid or expired GitHub authorization code."
+        )
+
+    api_headers = {
+        "Authorization": f"Bearer {gh_token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+
+    try:
+        user_res = requests.get("https://api.github.com/user", headers=api_headers, timeout=10)
+        if user_res.status_code != 200:
+            raise AuthenticationError("Could not retrieve GitHub user profile.")
+        user_data = user_res.json()
+
+        email: str | None = user_data.get("email")
+        if not email:
+            emails_res = requests.get(
+                "https://api.github.com/user/emails", headers=api_headers, timeout=10
+            )
+            if emails_res.status_code == 200:
+                emails = emails_res.json()
+                primary_verified = next(
+                    (e["email"] for e in emails if e.get("primary") and e.get("verified")),
+                    None,
+                )
+                any_verified = next(
+                    (e["email"] for e in emails if e.get("verified")),
+                    None,
+                )
+                email = primary_verified or any_verified
+    except AuthenticationError:
+        raise
+    except Exception as exc:
+        raise AuthenticationError(
+            "Failed to fetch GitHub user profile.",
+            details={"reason": str(exc)},
+        ) from exc
+
+    if not email:
+        raise AuthenticationError(
+            "Your GitHub account does not have a verified email address."
+        )
+
+    github_id = str(user_data.get("id", "")).strip()
+    if not github_id:
+        raise AuthenticationError("GitHub profile did not return a valid user ID.")
+
+    display_name = (
+        user_data.get("name") or user_data.get("login") or email.split("@")[0]
+    ).strip()
+
+    return {
+        "github_id": github_id,
+        "email": email.lower(),
+        "name": display_name,
+        "avatar_url": user_data.get("avatar_url"),
     }

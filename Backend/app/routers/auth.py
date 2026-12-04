@@ -41,6 +41,18 @@ def google_oauth_login(
     _set_refresh_cookie(response, refresh_token)
     return AuthTokenResponse(access_token=access_token, user=user_dto)
 
+@router.post("/github", response_model=AuthTokenResponse)
+def login_with_github(
+    body: GitHubAuthRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> AuthTokenResponse:
+    access_token, refresh_token, user_dto = AuthService(db).login_with_github(
+        body.code, body.redirect_uri
+    )
+    _set_refresh_cookie(response, refresh_token)
+    return AuthTokenResponse(access_token=access_token, user=user_dto)
+
 
 @router.post("/admin/login", response_model=AuthTokenResponse)
 def owner_admin_login(

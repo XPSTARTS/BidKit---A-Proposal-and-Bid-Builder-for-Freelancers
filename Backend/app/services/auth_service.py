@@ -9,6 +9,7 @@ from app.core.security import (
     create_access_token,
     create_refresh_token,
     decode_token,
+    exchange_github_oauth_code,
     hash_password,
     verify_google_oauth_token,
     verify_password,
@@ -57,6 +58,41 @@ class AuthService:
             avatar_url=profile["avatar_url"],
             is_owner_email=is_owner,
         )
+        if not user.is_active:
+            raise PermissionDeniedError("This account has been deactivated by the administrator.")
+
+        access_token = create_access_token(user.id, user.role, user.plan_tier)
+        refresh_token = create_refresh_token(user.id)
+        return access_token, refresh_token, self.build_user_response(user)
+
+    def login_with_github(
+        self, code: str, redirect_uri: str | None = None
+        ) -> tuple[str, str, UserResponse]:
+        gh_info = exchange_github_oauth_code(code, redirect_uri)
+        github_id = gh_info["github_id"]
+        email = gh_info["email"]
+        assert github_id and email
+
+        user = self.user_repo.get_by_github_id(github_id)
+        if not user:
+            user = self.user_repo.get_by_email(email)
+            if user:
+                user.github_id = github_id
+                if not user.avatar_url and gh_info.get("avatar_url"):
+                    user.avatar_url = gh_info["avatar_url"]
+                self.db.commit()
+                self.db.refresh(user)
+            else:
+                user = User(
+                    github_id=github_id,
+                    email=email,
+                    name=gh_info["name"] or email.split("@")[0],
+                    avatar_url=gh_info.get("avatar_url"),
+                    role=UserRole.FREELANCER.value,
+                    plan_tier=PlanTier.FREE.value,
+                )
+                user = self.user_repo.save(user)
+
         if not user.is_active:
             raise PermissionDeniedError("This account has been deactivated by the administrator.")
 
