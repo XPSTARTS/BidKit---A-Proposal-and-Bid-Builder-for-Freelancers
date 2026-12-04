@@ -105,7 +105,7 @@ def test_proposal_pricing_live_text_only_and_pdf_export(
         headers=freelancer_a_headers,
     )
     assert email_res.status_code == 200
-    assert "mailto:cto@horizonfintech.com" in email_res.json()["mailto_url"]
+    assert "mailto:cto%40horizonfintech.com" in email_res.json()["mailto_url"]
 
     won_res = client.post(
         f"/api/v1/proposals/{proposal_id}/status",
