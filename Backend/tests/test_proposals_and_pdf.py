@@ -75,7 +75,7 @@ def test_proposal_pricing_live_text_only_and_pdf_export(
         headers=freelancer_a_headers,
         json={"status": "Won"},
     )
-    assert bad_status.status_code in (400, 422)
+    assert bad_status.status_code == 409
 
     # Export A4 PDF via WeasyPrint -> returns real %PDF bytes & marks status Exported
     pdf_res = client.get(

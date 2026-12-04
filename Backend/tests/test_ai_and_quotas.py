@@ -49,7 +49,7 @@ def test_smart_visual_gatekeeper_and_hourly_quota(
 
     class FakeModels:
         def generate_content(self, **_kwargs):
-            return SimpleNamespace(text=current_response["text"])
+            return SimpleNamespace(parsed=None, text=current_response["text"])
 
     class FakeClient:
         def __init__(self, **_kwargs):

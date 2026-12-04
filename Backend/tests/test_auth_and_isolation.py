@@ -56,7 +56,7 @@ def test_multi_tenant_client_and_proposal_isolation(
     # Freelancer B cannot view, edit, or delete Freelancer A's client
     assert (
         client.get(f"/api/v1/clients/{alice_client_id}", headers=freelancer_b_headers).status_code
-        == 404
+        == 403
     )
     assert (
         client.patch(
@@ -64,13 +64,13 @@ def test_multi_tenant_client_and_proposal_isolation(
             headers=freelancer_b_headers,
             json={"name": "Hijacked Name"},
         ).status_code
-        == 404
+        == 403
     )
     assert (
         client.delete(
             f"/api/v1/clients/{alice_client_id}", headers=freelancer_b_headers
         ).status_code
-        == 404
+        == 403
     )
 
 
