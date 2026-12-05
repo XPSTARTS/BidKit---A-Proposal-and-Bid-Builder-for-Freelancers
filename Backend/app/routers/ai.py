@@ -13,7 +13,7 @@ from app.schemas.ai import (
 from app.schemas.auth import QuotaStatus
 from app.services.ai_service import AIService
 
-router = APIRouter(prefix="/ai", tags=["AI Proposal Studio"])
+router = APIRouter(prefix="/ai", tags=["AI Architect"])
 
 
 @router.get("/quota", response_model=QuotaStatus)
@@ -26,6 +26,15 @@ def get_my_ai_quota(
 
 @router.post("/generate-proposal", response_model=AIGenerateProposalResponse)
 def generate_ai_proposal(
+    body: AIGenerateProposalRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AIGenerateProposalResponse:
+    return AIService(db).generate_proposal(current_user, body)
+
+
+@router.post("/generate-document", response_model=AIGenerateProposalResponse)
+def generate_ai_document(
     body: AIGenerateProposalRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),

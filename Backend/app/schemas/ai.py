@@ -1,27 +1,71 @@
-from enum import Enum
-from typing import Literal
+from decimal import Decimal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from app.models.proposal import PricingType
+from app.models.proposal import DocumentType, PricingType
 from app.schemas.auth import QuotaStatus
-from app.schemas.proposal import ProposalItemCreate, ProposalResponse
+from app.schemas.proposal import ProposalResponse
+
+VisualMode = Literal["auto", "mermaid", "ascii", "none"]
+DiagramStyle = Literal["auto", "flowchart", "sequence", "er", "gantt"]
 
 
-class VisualMode(str, Enum):
-    AUTO = "auto"
-    NONE = "none"
-    MERMAID = "mermaid"
-    ASCII = "ascii"
-
-
-# --- Structured Output DTOs sent to Gemini response_schema ---
-
-class GeminiLineItemSchema(BaseModel):
-    description: str
-    quantity: float
-    unit_price: float
+class AISuggestedItem(BaseModel):
+    description: str = Field(..., min_length=1, max_length=300)
+    quantity: Decimal = Field(default=Decimal("1.00"), gt=0)
+    unit_price: Decimal = Field(default=Decimal("0.00"), ge=0)
     milestone_date: str | None = None
+
+
+class AIGenerateProposalRequest(BaseModel):
+    doc_type: DocumentType = DocumentType.PROPOSAL
+    project_brief: str = Field(..., min_length=10, max_length=6000)
+    client_id: int | None = None
+    template_id: int | None = None
+    pricing_type: PricingType = PricingType.FIXED
+    budget_hint: Decimal | None = Field(default=None, gt=0)
+    visual_mode: VisualMode = "auto"
+    diagram_style: DiagramStyle = "auto"
+    metadata_json: dict[str, Any] = Field(default_factory=dict)
+    save_as_draft: bool = False
+
+
+class AIGenerateProposalResponse(BaseModel):
+    doc_type: str = DocumentType.PROPOSAL.value
+    title: str
+    scope: str
+    deliverables: str
+    timeline: str
+    terms: str
+    metadata_json: dict[str, Any] = Field(default_factory=dict)
+    visual_necessity_score: int
+    visual_type: str
+    diagram_code: str | None
+    visual_reason: str
+    suggested_items: list[AISuggestedItem]
+    saved_proposal: ProposalResponse | None = None
+    quota: QuotaStatus
+
+
+class AIRegenerateVisualRequest(BaseModel):
+    doc_type: DocumentType = DocumentType.PROPOSAL
+    title: str = Field(..., min_length=3, max_length=200)
+    scope: str = Field(..., min_length=5, max_length=4000)
+    deliverables: str = Field(default="", max_length=4000)
+    timeline: str = Field(default="", max_length=4000)
+    visual_mode: VisualMode = "mermaid"
+    diagram_style: DiagramStyle = "auto"
+    current_diagram_code: str | None = None
+    instructions: str | None = Field(default=None, max_length=1000)
+
+
+class AIRegenerateVisualResponse(BaseModel):
+    visual_necessity_score: int
+    visual_type: str
+    diagram_code: str | None
+    visual_reason: str
+    quota: QuotaStatus
 
 
 class GeminiProposalSchema(BaseModel):
@@ -30,78 +74,57 @@ class GeminiProposalSchema(BaseModel):
     deliverables: str
     timeline: str
     terms: str
-    suggested_items: list[GeminiLineItemSchema]
-    visual_necessity_score: int = Field(..., ge=1, le=10)
-    visual_type: Literal["none", "mermaid", "ascii"]
+    executive_hook: str = ""
+    suggested_items: list[AISuggestedItem] = Field(default_factory=list)
+    visual_necessity_score: int = Field(default=5, ge=1, le=10)
+    visual_type: str = "none"
     diagram_code: str | None = None
-    visual_reason: str
+    visual_reason: str = ""
+
+
+class GeminiAssignmentSchema(BaseModel):
+    title: str
+    abstract: str = ""
+    problem_statement: str
+    methodology_and_design: str
+    implementation_and_analysis: str
+    conclusion_and_references: str
+    keywords: list[str] = Field(default_factory=list)
+    visual_necessity_score: int = Field(default=7, ge=1, le=10)
+    visual_type: str = "mermaid"
+    diagram_code: str | None = None
+    visual_reason: str = ""
+
+
+class GeminiCvResumeSchema(BaseModel):
+    full_name_and_headline: str
+    target_role: str = ""
+    professional_summary: str
+    technical_skills: str
+    experience_and_projects: str
+    education_and_certifications: str
+    core_competencies: list[str] = Field(default_factory=list)
+    visual_necessity_score: int = Field(default=2, ge=1, le=10)
+    visual_type: str = "none"
+    diagram_code: str | None = None
+    visual_reason: str = ""
+
+
+class GeminiReportSchema(BaseModel):
+    title: str
+    executive_summary: str
+    objectives_and_findings: str
+    architecture_and_analysis: str
+    recommendations: str
+    key_takeaways: list[str] = Field(default_factory=list)
+    visual_necessity_score: int = Field(default=7, ge=1, le=10)
+    visual_type: str = "mermaid"
+    diagram_code: str | None = None
+    visual_reason: str = ""
 
 
 class GeminiVisualOnlySchema(BaseModel):
-    visual_necessity_score: int = Field(..., ge=1, le=10)
-    visual_type: Literal["none", "mermaid", "ascii"]
+    visual_necessity_score: int = Field(default=8, ge=1, le=10)
+    visual_type: str = "mermaid"
     diagram_code: str | None = None
-    visual_reason: str
-
-
-# --- API Request / Response DTOs ---
-
-class AIGenerateProposalRequest(BaseModel):
-    project_brief: str = Field(
-        ...,
-        min_length=15,
-        max_length=4000,
-        examples=[
-            "Build a multi-vendor e-commerce web app with React, FastAPI, PostgreSQL, Stripe checkout, and an admin inventory dashboard in 5 weeks."
-        ],
-    )
-    pricing_type: PricingType = PricingType.FIXED
-    budget_hint: str | None = Field(
-        default=None,
-        max_length=120,
-        examples=["Target budget around $2,500 fixed or $45/hr"],
-    )
-    visual_mode: VisualMode = VisualMode.AUTO
-    save_as_draft: bool = Field(
-        default=False,
-        description="If true, immediately persists the generated proposal as a Draft (requires client_id and template_id).",
-    )
-    client_id: int | None = None
-    template_id: int | None = None
-
-
-class AIGenerateProposalResponse(BaseModel):
-    title: str
-    scope: str
-    deliverables: str
-    timeline: str
-    terms: str
-    pricing_type: str
-    suggested_items: list[ProposalItemCreate]
-    visual_necessity_score: int
-    visual_type: str
-    diagram_code: str | None
-    visual_reason: str
-    model_used: str
-    quota: QuotaStatus
-    saved_proposal: ProposalResponse | None = None
-
-
-class AIRegenerateVisualRequest(BaseModel):
-    title: str = Field(..., min_length=3, max_length=200)
-    scope: str = Field(..., min_length=10)
-    deliverables: str = Field(..., min_length=5)
-    preferred_type: Literal["auto", "mermaid", "ascii"] = "auto"
-    proposal_id: int | None = Field(
-        default=None,
-        description="Optional existing proposal ID to update directly in the database.",
-    )
-
-
-class AIRegenerateVisualResponse(BaseModel):
-    visual_necessity_score: int
-    visual_type: str
-    diagram_code: str | None
-    visual_reason: str
-    model_used: str
-    quota: QuotaStatus
+    visual_reason: str = ""
