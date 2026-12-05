@@ -9,6 +9,7 @@ from app.core.deps import get_current_user
 from app.models.user import User
 from app.schemas.proposal import (
     EmailDraftResponse,
+    ExportPdfRequest,
     ProposalCreate,
     ProposalLiveTextUpdate,
     ProposalResponse,
@@ -101,6 +102,23 @@ def export_document_pdf(
     db: DbSession,
 ) -> Response:
     exported = ProposalService(db).export_pdf(current_user, document_id)
+    return Response(
+        content=exported.content,
+        media_type=exported.media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{exported.filename}"',
+        },
+    )
+
+@router.post("/{document_id}/export-pdf")
+def export_document_pdf_with_svg(
+    document_id: int,
+    current_user: CurrentUser,
+    db: DbSession,
+    body: ExportPdfRequest | None = None,
+    ) -> Response:
+    svg = body.rendered_svg if body else None
+    exported = ProposalService(db).export_pdf(current_user, document_id, rendered_svg=svg)
     return Response(
         content=exported.content,
         media_type=exported.media_type,

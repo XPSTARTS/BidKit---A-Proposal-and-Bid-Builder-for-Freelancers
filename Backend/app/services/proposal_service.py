@@ -270,13 +270,23 @@ class ProposalService:
         proposal = self._get_owned_proposal(proposal_id, current_user)
         self.repo.delete(proposal)
 
-    def render_proposal_html(self, current_user: User, proposal_id: int) -> str:
+    def render_proposal_html(
+        self,
+        current_user: User,
+        proposal_id: int,
+        rendered_svg: str | None = None,
+    ) -> str:
         proposal = self._get_owned_proposal(proposal_id, current_user)
-        return self.pdf_exporter.build_html(proposal, current_user)
-
-    def export_pdf(self, current_user: User, proposal_id: int) -> ExportedFile:
+        return self.pdf_exporter.build_html(proposal, current_user, rendered_svg=rendered_svg)
+    
+    def export_pdf(
+        self,
+        current_user: User,
+        proposal_id: int,
+        rendered_svg: str | None = None,
+    ) -> ExportedFile:
         proposal = self._get_owned_proposal(proposal_id, current_user)
-        exported = self.pdf_exporter.export(proposal, current_user)
+        exported = self.pdf_exporter.export(proposal, current_user, rendered_svg=rendered_svg)
 
         if proposal.status == ProposalStatus.DRAFT.value:
             proposal.transition_to(ProposalStatus.EXPORTED)

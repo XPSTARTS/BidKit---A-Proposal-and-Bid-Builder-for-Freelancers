@@ -1,0 +1,20 @@
+{% if proposal.visual_type != 'none' and (rendered_svg or proposal.diagram_code) %}
+<div class="diagram-box" style="border-left: 3px solid {{ accent }};">
+  <div class="diagram-caption">
+    {% if doc_type == 'assignment' %}
+      Figure 1 — System &amp; Algorithmic Architecture
+    {% elif doc_type == 'report' %}
+      Figure 1 — Technical Architecture &amp; Process Flow
+    {% elif doc_type == 'cv_resume' %}
+      Technical Stack &amp; Delivery Architecture
+    {% else %}
+      Solution Architecture &amp; Delivery Blueprint
+    {% endif %}
+  </div>
+  {% if rendered_svg %}
+    <div class="svg-wrapper">{{ rendered_svg | safe }}</div>
+  {% elif proposal.diagram_code %}
+    <pre class="diagram-pre">{{ proposal.diagram_code }}</pre>
+  {% endif %}
+</div>
+{% endif %}
