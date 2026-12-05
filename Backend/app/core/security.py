@@ -1,9 +1,8 @@
-import requests
-
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import bcrypt
+import httpx
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 from jose import JWTError, jwt
@@ -87,63 +86,56 @@ def exchange_github_oauth_code(
         raise AuthenticationError("GitHub OAuth is not configured on the server.")
 
     try:
-        token_res = requests.post(
-            "https://github.com/login/oauth/access_token",
-            headers={"Accept": "application/json"},
-            json={
-                "client_id": settings.GITHUB_CLIENT_ID,
-                "client_secret": settings.GITHUB_CLIENT_SECRET,
-                "code": code,
-                "redirect_uri": redirect_uri or settings.GITHUB_REDIRECT_URI,
-            },
-            timeout=10,
-        )
-        token_data = token_res.json()
-    except Exception as exc:
-        raise AuthenticationError(
-            "Failed to communicate with GitHub OAuth.",
-            details={"reason": str(exc)},
-        ) from exc
-
-    gh_token = token_data.get("access_token")
-    if not gh_token:
-        raise AuthenticationError(
-            token_data.get("error_description") or "Invalid or expired GitHub authorization code."
-        )
-
-    api_headers = {
-        "Authorization": f"Bearer {gh_token}",
-        "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-    }
-
-    try:
-        user_res = requests.get("https://api.github.com/user", headers=api_headers, timeout=10)
-        if user_res.status_code != 200:
-            raise AuthenticationError("Could not retrieve GitHub user profile.")
-        user_data = user_res.json()
-
-        email: str | None = user_data.get("email")
-        if not email:
-            emails_res = requests.get(
-                "https://api.github.com/user/emails", headers=api_headers, timeout=10
+        with httpx.Client(timeout=10.0) as client:
+            token_res = client.post(
+                "https://github.com/login/oauth/access_token",
+                headers={"Accept": "application/json"},
+                json={
+                    "client_id": settings.GITHUB_CLIENT_ID,
+                    "client_secret": settings.GITHUB_CLIENT_SECRET,
+                    "code": code,
+                    "redirect_uri": redirect_uri or settings.GITHUB_REDIRECT_URI,
+                },
             )
-            if emails_res.status_code == 200:
-                emails = emails_res.json()
-                primary_verified = next(
-                    (e["email"] for e in emails if e.get("primary") and e.get("verified")),
-                    None,
+            token_data = token_res.json()
+
+            gh_token = token_data.get("access_token")
+            if not gh_token:
+                raise AuthenticationError(
+                    token_data.get("error_description")
+                    or "Invalid or expired GitHub authorization code."
                 )
-                any_verified = next(
-                    (e["email"] for e in emails if e.get("verified")),
-                    None,
-                )
-                email = primary_verified or any_verified
+
+            api_headers = {
+                "Authorization": f"Bearer {gh_token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+            }
+
+            user_res = client.get("https://api.github.com/user", headers=api_headers)
+            if user_res.status_code != 200:
+                raise AuthenticationError("Could not retrieve GitHub user profile.")
+            user_data = user_res.json()
+
+            email: str | None = user_data.get("email")
+            if not email:
+                emails_res = client.get("https://api.github.com/user/emails", headers=api_headers)
+                if emails_res.status_code == 200:
+                    emails = emails_res.json()
+                    primary_verified = next(
+                        (e["email"] for e in emails if e.get("primary") and e.get("verified")),
+                        None,
+                    )
+                    any_verified = next(
+                        (e["email"] for e in emails if e.get("verified")),
+                        None,
+                    )
+                    email = primary_verified or any_verified
     except AuthenticationError:
         raise
     except Exception as exc:
         raise AuthenticationError(
-            "Failed to fetch GitHub user profile.",
+            "Failed to communicate with GitHub OAuth.",
             details={"reason": str(exc)},
         ) from exc
 

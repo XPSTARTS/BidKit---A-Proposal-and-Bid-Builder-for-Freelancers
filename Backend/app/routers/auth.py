@@ -8,6 +8,7 @@ from app.models.user import User
 from app.schemas.auth import (
     AdminLoginRequest,
     AuthTokenResponse,
+    GitHubAuthRequest,
     GoogleAuthRequest,
     MockPaymentNotificationResponse,
     UserResponse,

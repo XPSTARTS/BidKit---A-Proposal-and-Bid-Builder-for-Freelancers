@@ -1,9 +1,10 @@
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.proposal import PricingType, ProposalStatus, VisualType
+from app.models.proposal import DocumentType, PricingType, ProposalStatus, VisualType
 
 
 class TemplateResponse(BaseModel):
@@ -39,29 +40,32 @@ class ProposalItemResponse(BaseModel):
 
 
 class ProposalCreate(BaseModel):
-    client_id: int
+    doc_type: DocumentType = DocumentType.PROPOSAL
+    client_id: int | None = None
     template_id: int
+    metadata_json: dict[str, Any] = Field(default_factory=dict)
     title: str = Field(..., min_length=3, max_length=200)
-    scope: str = Field(..., min_length=10)
-    deliverables: str = Field(..., min_length=5)
-    timeline: str = Field(..., min_length=3)
-    terms: str = Field(..., min_length=3)
+    scope: str = Field(..., min_length=5)
+    deliverables: str = Field(..., min_length=3)
+    timeline: str = Field(default="N/A", min_length=2)
+    terms: str = Field(default="N/A", min_length=2)
     accent_color: str = Field(default="#0F172A", pattern=r"^#[0-9A-Fa-f]{6}$")
     visual_type: VisualType = VisualType.NONE
     diagram_code: str | None = None
     pricing_type: PricingType = PricingType.FIXED
     tax_rate: Decimal = Field(default=Decimal("0.00"), ge=0, le=100)
     discount: Decimal = Field(default=Decimal("0.00"), ge=0)
-    items: list[ProposalItemCreate] = Field(..., min_length=1)
+    items: list[ProposalItemCreate] = Field(default_factory=list)
 
 
 class ProposalUpdate(BaseModel):
     client_id: int | None = None
     template_id: int | None = None
+    metadata_json: dict[str, Any] | None = None
     title: str | None = Field(default=None, min_length=3, max_length=200)
-    scope: str | None = Field(default=None, min_length=10)
-    deliverables: str | None = Field(default=None, min_length=5)
-    timeline: str | None = Field(default=None, min_length=3)
+    scope: str | None = Field(default=None, min_length=5)
+    deliverables: str | None = Field(default=None, min_length=3)
+    timeline: str | None = Field(default=None, min_length=2)
     terms: str | None = None
     accent_color: str | None = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
     visual_type: VisualType | None = None
@@ -86,8 +90,10 @@ class ProposalResponse(BaseModel):
 
     id: int
     user_id: int
-    client_id: int
+    client_id: int | None
     template_id: int
+    doc_type: str
+    metadata_json: dict[str, Any]
     title: str
     scope: str
     deliverables: str
@@ -108,26 +114,31 @@ class ProposalResponse(BaseModel):
     sent_at: datetime | None
     needs_followup: bool = False
     days_since_sent: int | None = None
-    client: ProposalClientSummary
+    client: ProposalClientSummary | None = None
     template: TemplateResponse
     items: list[ProposalItemResponse]
 
 
 class ProposalLiveTextUpdate(BaseModel):
-    """Strictly restricts live PDF preview edits to text fields only."""
+    """Strictly restricts live PDF preview edits to text & metadata fields only."""
 
     model_config = ConfigDict(extra="forbid")
 
     title: str | None = Field(default=None, min_length=3, max_length=200)
-    scope: str | None = Field(default=None, min_length=10)
-    deliverables: str | None = Field(default=None, min_length=5)
-    timeline: str | None = Field(default=None, min_length=3)
+    scope: str | None = Field(default=None, min_length=5)
+    deliverables: str | None = Field(default=None, min_length=3)
+    timeline: str | None = Field(default=None, min_length=2)
     terms: str | None = None
     diagram_code: str | None = None
+    metadata_json: dict[str, Any] | None = None
 
 
 class ProposalStatusUpdate(BaseModel):
     status: ProposalStatus
+
+
+class ExportPdfRequest(BaseModel):
+    rendered_svg: str | None = None
 
 
 class EmailDraftResponse(BaseModel):

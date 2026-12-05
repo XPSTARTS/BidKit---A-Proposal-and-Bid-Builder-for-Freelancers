@@ -52,6 +52,7 @@ class DashboardService:
         for prop in proposals:
             counts[prop.status] = counts.get(prop.status, 0) + 1
             amount = Decimal(prop.total)
+            client_label = prop.client.name if prop.client else prop.doc_type.replace("_", " ").title()
 
             if prop.status == ProposalStatus.SENT.value:
                 pipeline_value += amount
@@ -59,7 +60,11 @@ class DashboardService:
                 won_revenue += amount
 
             needs_followup = False
-            if prop.status == ProposalStatus.SENT.value and prop.sent_at is not None:
+            if (
+                prop.status == ProposalStatus.SENT.value
+                and prop.sent_at is not None
+                and prop.client is not None
+            ):
                 sent_dt = (
                     prop.sent_at.replace(tzinfo=timezone.utc)
                     if prop.sent_at.tzinfo is None
@@ -86,7 +91,7 @@ class DashboardService:
                     RecentProposalItem(
                         id=prop.id,
                         title=prop.title,
-                        client_name=prop.client.name,
+                        client_name=client_label,
                         status=prop.status,
                         total=amount,
                         updated_at=prop.updated_at,

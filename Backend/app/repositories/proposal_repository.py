@@ -23,13 +23,25 @@ class ProposalRepository:
         user_id: int,
         status: str | None = None,
         search: str | None = None,
-    ) -> list[Proposal]:
-        stmt = self._base_query().where(Proposal.user_id == user_id)
+        doc_type: str | None = None,
+        ) -> list[Proposal]:
+        stmt = (
+            select(Proposal)
+            .options(
+                selectinload(Proposal.client),
+                selectinload(Proposal.template),
+                selectinload(Proposal.items),
+            )
+            .where(Proposal.user_id == user_id)
+            .order_by(Proposal.updated_at.desc())
+        )
+        if doc_type:
+            stmt = stmt.where(Proposal.doc_type == doc_type)
         if status:
             stmt = stmt.where(Proposal.status == status)
         if search and search.strip():
-            stmt = stmt.where(Proposal.title.ilike(f"%{search.strip()}%"))
-        stmt = stmt.order_by(Proposal.updated_at.desc())
+            term = f"%{search.strip()}%"
+            stmt = stmt.where(Proposal.title.ilike(term))
         return list(self.db.scalars(stmt).all())
 
     def save(self, proposal: Proposal) -> Proposal:
