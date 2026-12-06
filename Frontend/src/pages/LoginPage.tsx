@@ -1,35 +1,37 @@
 import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { CredentialResponse, GoogleLogin } from "@react-oauth/google";
-import { ShieldCheck, Sparkles } from "lucide-react";
+import { Navigate, useNavigate } from "react-router-dom";
+import { GoogleLogin } from "@react-oauth/google";
+import { Github, ShieldCheck, Sparkles } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { extractApiError } from "../api/client";
 
 export const LoginPage: React.FC = () => {
-  const { loginWithGoogle, loginAsAdmin } = useAuth();
+  const { user, loginWithGoogle, loginAsAdmin } = useAuth();
   const navigate = useNavigate();
 
-  const [showAdminForm, setShowAdminForm] = useState(false);
+  const [showAdmin, setShowAdmin] = useState(false);
   const [adminEmail, setAdminEmail] = useState("owner@bidkit.com");
   const [adminPassword, setAdminPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const handleGoogleSuccess = async (credentialResponse: CredentialResponse) => {
-    if (!credentialResponse.credential) {
-      setError("Google did not return a valid ID token.");
+  if (user) {
+    return <Navigate to="/" replace />;
+  }
+
+  const handleGithubRedirect = () => {
+    const clientId = import.meta.env.VITE_GITHUB_CLIENT_ID;
+    if (!clientId) {
+      setError("VITE_GITHUB_CLIENT_ID is not configured in Frontend/.env.");
       return;
     }
-    setError(null);
-    setSubmitting(true);
-    try {
-      await loginWithGoogle(credentialResponse.credential);
-      navigate("/");
-    } catch (err) {
-      setError(extractApiError(err));
-    } finally {
-      setSubmitting(false);
-    }
+    const redirectUri = `${window.location.origin}/auth/github/callback`;
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      scope: "read:user user:email",
+    });
+    window.location.href = `https://github.com/login/oauth/authorize?${params.toString()}`;
   };
 
   const handleAdminSubmit = async (e: React.FormEvent) => {
@@ -47,82 +49,89 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-obsidian flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-2xl bg-slate-900 border border-slate-800 p-8 shadow-2xl text-white">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="h-10 w-10 rounded-xl bg-cyan-500 text-obsidian font-extrabold text-xl flex items-center justify-center">
-            B
-          </div>
-          <div>
-            <h1 className="text-xl font-bold tracking-tight">BidKit</h1>
-            <p className="text-xs text-slate-400">Freelance Proposal &amp; Bid Management</p>
-          </div>
-        </div>
-
-        <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-4 mb-6">
-          <div className="flex items-center gap-2 text-cyan-400 text-xs font-semibold mb-1">
+    <div className="min-h-screen bg-[#111113] text-zinc-100 flex items-center justify-center px-4">
+      <div className="w-full max-w-md rounded-2xl bg-[#18181B] border border-[#27272A] p-8 shadow-2xl space-y-6">
+        <div className="text-center space-y-2">
+          <div className="inline-flex items-center gap-2 rounded-full bg-cyan-500/10 border border-cyan-500/30 px-3 py-1 text-xs font-semibold text-cyan-400">
             <Sparkles className="h-3.5 w-3.5" />
-            AI-Assisted Proposals + Live A4 PDF Studio
+            BidKit v2 • Agentic Document Studio
           </div>
-          <p className="text-xs text-slate-400 leading-relaxed">
-            Sign in with your Google account to manage clients, draft structured proposals with
-            smart flowcharts, edit text live on A4 paper, and export print-ready PDFs.
+          <h1 className="text-2xl font-bold tracking-tight text-white">
+            Sign in to BidKit
+          </h1>
+          <p className="text-xs text-zinc-400">
+            Draft print-ready A4 Proposals, Assignments, CVs/Resumes, and Technical Reports.
           </p>
         </div>
 
         {error && (
-          <div className="mb-4 rounded-lg bg-rose-500/15 border border-rose-500/40 px-3.5 py-2.5 text-xs text-rose-300">
+          <div className="rounded-xl bg-rose-950/60 border border-rose-800/70 px-4 py-3 text-xs text-rose-200">
             {error}
           </div>
         )}
 
-        <div className="flex flex-col items-center justify-center py-2">
-          <GoogleLogin
-            onSuccess={handleGoogleSuccess}
-            onError={() => setError("Google Sign-In popup failed or was closed.")}
-            theme="filled_black"
-            size="large"
-            width="340"
-          />
-        </div>
+        <div className="space-y-3">
+          <div className="flex justify-center">
+            <GoogleLogin
+              onSuccess={async (cred) => {
+                if (!cred.credential) return;
+                setError(null);
+                try {
+                  await loginWithGoogle(cred.credential);
+                  navigate("/");
+                } catch (err) {
+                  setError(extractApiError(err));
+                }
+              }}
+              onError={() => setError("Google Sign-In popup failed. Check your OAuth Client ID.")}
+              theme="filled_black"
+              size="large"
+              width="340"
+            />
+          </div>
 
-        <div className="mt-6 pt-5 border-t border-slate-800">
           <button
             type="button"
-            onClick={() => setShowAdminForm((prev) => !prev)}
-            className="w-full flex items-center justify-center gap-1.5 text-xs text-slate-400 hover:text-cyan-400 transition"
+            onClick={handleGithubRedirect}
+            className="w-full flex items-center justify-center gap-2.5 rounded-lg bg-[#24292F] hover:bg-[#2F363D] border border-zinc-700 text-white font-semibold text-sm py-2.5 px-4 transition"
           >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            {showAdminForm ? "Hide Owner / Admin Login" : "Owner / Administrator Access"}
+            <Github className="h-4 w-4" />
+            Continue with GitHub
+          </button>
+        </div>
+
+        <div className="border-t border-[#27272A] pt-4">
+          <button
+            type="button"
+            onClick={() => setShowAdmin((v) => !v)}
+            className="w-full flex items-center justify-center gap-1.5 text-xs text-zinc-400 hover:text-zinc-200 transition"
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-amber-400" />
+            {showAdmin ? "Hide Owner / Admin Login" : "Owner / Administrator Login"}
           </button>
 
-          {showAdminForm && (
+          {showAdmin && (
             <form onSubmit={handleAdminSubmit} className="mt-4 space-y-3">
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Owner Email</label>
-                <input
-                  type="email"
-                  required
-                  value={adminEmail}
-                  onChange={(e) => setAdminEmail(e.target.value)}
-                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Password</label>
-                <input
-                  type="password"
-                  required
-                  value={adminPassword}
-                  onChange={(e) => setAdminPassword(e.target.value)}
-                  placeholder="Admin@BidKit2026!"
-                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
-                />
-              </div>
+              <input
+                type="email"
+                required
+                value={adminEmail}
+                onChange={(e) => setAdminEmail(e.target.value)}
+                placeholder="Admin Email"
+                className="w-full rounded-lg bg-[#111113] border border-[#27272A] px-3.5 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none"
+              />
+              <input
+                type="password"
+                required
+                value={adminPassword}
+                onChange={(e) => setAdminPassword(e.target.value)}
+                placeholder="Admin Password"
+                className="w-full rounded-lg bg-[#111113] border border-[#27272A] px-3.5 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none"
+              />
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full rounded-lg bg-cyan-500 text-obsidian font-bold text-sm py-2.5 hover:bg-cyan-400 transition disabled:opacity-50"
+                className="w-full rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs py-2.5 transition disabled:opacity-50"
               >
                 {submitting ? "Signing in..." : "Sign in as Owner / Admin"}
               </button>

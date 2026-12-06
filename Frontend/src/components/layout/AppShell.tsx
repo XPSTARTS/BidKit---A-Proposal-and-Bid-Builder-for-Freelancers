@@ -1,150 +1,220 @@
-import React, { useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import {
   Crown,
-  FileText,
-  LayoutDashboard,
+  FolderKanban,
   LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
   ShieldCheck,
   Sparkles,
   Users,
 } from "lucide-react";
+import { api } from "../../api/client";
 import { useAuth } from "../../context/AuthContext";
-import { extractApiError } from "../../api/client";
+import { DocumentType, Proposal } from "../../types/api";
+
+const DOC_DOT_COLORS: Record<DocumentType, string> = {
+  proposal: "bg-cyan-400",
+  assignment: "bg-violet-400",
+  cv_resume: "bg-emerald-400",
+  report: "bg-amber-400",
+};
 
 export const AppShell: React.FC = () => {
-  const { user, logout, simulatePremiumUpgrade } = useAuth();
-  const navigate = useNavigate();
+  const { user, logout, refreshUser } = useAuth();
+  const location = useLocation();
+  const [collapsed, setCollapsed] = useState(false);
+  const [recentDocs, setRecentDocs] = useState<Proposal[]>([]);
   const [upgrading, setUpgrading] = useState(false);
-  const [billingBanner, setBillingBanner] = useState<string | null>(null);
 
-  if (!user) return null;
+  useEffect(() => {
+    let active = true;
+    api
+      .get<Proposal[]>("/documents")
+      .then((res) => {
+        if (active) setRecentDocs(res.data.slice(0, 10));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [location.pathname]);
 
-  const quota = user.quota;
-  const hourlyPct = quota
-    ? Math.min(100, Math.round((quota.hourly_used / Math.max(1, quota.hourly_limit)) * 100))
-    : 0;
-
-  const handleUpgrade = async () => {
+  const handleQuickUpgrade = async () => {
     setUpgrading(true);
     try {
-      const receipt = await simulatePremiumUpgrade();
-      setBillingBanner(receipt.message);
-      setTimeout(() => setBillingBanner(null), 6000);
-    } catch (err) {
-      setBillingBanner(extractApiError(err));
+      await api.post("/auth/mock-upgrade");
+      await refreshUser();
     } finally {
       setUpgrading(false);
     }
   };
 
-  const handleLogout = async () => {
-    await logout();
-    navigate("/login");
-  };
-
-  const navClass = ({ isActive }: { isActive: boolean }) =>
-    `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
-      isActive
-        ? "bg-cyan-500/15 text-cyan-400 border border-cyan-500/30"
-        : "text-slate-300 hover:bg-white/5 hover:text-white"
-    }`;
+  if (!user) return null;
 
   return (
-    <div className="min-h-screen flex bg-slate-50">
-      {/* Dark Obsidian Sidebar */}
-      <aside className="w-64 bg-obsidian text-white flex flex-col justify-between shrink-0 border-r border-slate-800">
-        <div>
-          <div className="px-5 py-5 border-b border-slate-800 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="h-8 w-8 rounded-lg bg-cyan-500 text-obsidian font-extrabold flex items-center justify-center">
-                B
-              </div>
-              <div>
-                <div className="font-bold tracking-tight text-white">BidKit</div>
-                <div className="text-[11px] text-slate-400">Proposal Studio</div>
-              </div>
-            </div>
-            <span
-              className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
-                user.plan_tier === "premium"
-                  ? "bg-amber-400/20 text-amber-300 border border-amber-400/40"
-                  : "bg-slate-800 text-slate-300"
-              }`}
+    <div className="min-h-screen flex bg-[#141416] text-zinc-100">
+      {/* Collapsible Dark Left Rail */}
+      <aside
+        className={`${
+          collapsed ? "w-16" : "w-64"
+        } shrink-0 bg-[#111113] border-r border-[#222226] flex flex-col justify-between transition-all duration-200 select-none`}
+      >
+        <div className="p-3 space-y-4 overflow-y-auto">
+          {/* Brand & Collapse Toggle */}
+          <div className="flex items-center justify-between px-1.5 pt-1">
+            {!collapsed && (
+              <Link to="/" className="flex items-center gap-2 font-bold text-white tracking-tight">
+                <span className="h-6 w-6 rounded-md bg-cyan-500/15 border border-cyan-500/40 flex items-center justify-center">
+                  <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
+                </span>
+                <span>BidKit</span>
+                <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">
+                  v2
+                </span>
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-[#1E1E22] transition mx-auto"
+              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             >
-              {user.plan_tier}
-            </span>
+              {collapsed ? (
+                <PanelLeftOpen className="h-4 w-4" />
+              ) : (
+                <PanelLeftClose className="h-4 w-4" />
+              )}
+            </button>
           </div>
 
-          <nav className="p-3 space-y-1">
-            <NavLink to="/" end className={navClass}>
-              <LayoutDashboard className="h-4 w-4" />
-              Dashboard
+          {/* Primary "+ New Document" Action */}
+          <Link
+            to="/"
+            className="flex items-center justify-center gap-2 rounded-xl bg-[#1E1E22] hover:bg-[#27272C] border border-[#2E2E34] text-white text-xs font-semibold py-2.5 px-3 transition"
+          >
+            <Plus className="h-4 w-4 text-cyan-400 shrink-0" />
+            {!collapsed && <span>New document</span>}
+          </Link>
+
+          {/* Workspace Navigation */}
+          <nav className="space-y-1">
+            <NavLink
+              to="/documents"
+              className={({ isActive }) =>
+                `flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition ${
+                  isActive
+                    ? "bg-[#222226] text-white"
+                    : "text-zinc-400 hover:text-zinc-100 hover:bg-[#1A1A1E]"
+                }`
+              }
+            >
+              <FolderKanban className="h-4 w-4 shrink-0 text-zinc-400" />
+              {!collapsed && <span>Library &amp; Pipeline</span>}
             </NavLink>
-            <NavLink to="/clients" className={navClass}>
-              <Users className="h-4 w-4" />
-              Clients
+
+            <NavLink
+              to="/clients"
+              className={({ isActive }) =>
+                `flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition ${
+                  isActive
+                    ? "bg-[#222226] text-white"
+                    : "text-zinc-400 hover:text-zinc-100 hover:bg-[#1A1A1E]"
+                }`
+              }
+            >
+              <Users className="h-4 w-4 shrink-0 text-zinc-400" />
+              {!collapsed && <span>Clients &amp; Contacts</span>}
             </NavLink>
-            <NavLink to="/proposals" className={navClass}>
-              <FileText className="h-4 w-4" />
-              Proposals &amp; Editor
-            </NavLink>
+
             {user.role === "admin" && (
-              <NavLink to="/admin" className={navClass}>
-                <ShieldCheck className="h-4 w-4 text-amber-400" />
-                Owner / Admin Panel
+              <NavLink
+                to="/admin"
+                className={({ isActive }) =>
+                  `flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition ${
+                    isActive
+                      ? "bg-[#222226] text-amber-300"
+                      : "text-amber-400/80 hover:text-amber-300 hover:bg-[#1A1A1E]"
+                  }`
+                }
+              >
+                <ShieldCheck className="h-4 w-4 shrink-0" />
+                {!collapsed && <span>Owner / Admin</span>}
               </NavLink>
             )}
           </nav>
-        </div>
 
-        {/* Bottom Quota & Account Card */}
-        <div className="p-4 border-t border-slate-800 space-y-3">
-          {quota && (
-            <div className="rounded-lg bg-slate-900/90 p-3 border border-slate-800">
-              <div className="flex items-center justify-between text-xs mb-1.5">
-                <span className="text-slate-400 flex items-center gap-1">
-                  <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
-                  AI Quota (Hourly)
-                </span>
-                <span className="font-semibold text-white">
-                  {quota.hourly_used}/{quota.hourly_limit}
-                </span>
+          {/* Recent Documents Chronological List */}
+          {!collapsed && (
+            <div className="pt-3 border-t border-[#1F1F23]">
+              <div className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                Recent Documents
               </div>
-              <div className="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
-                <div
-                  className={`h-full transition-all ${
-                    hourlyPct >= 90 ? "bg-rose-500" : "bg-cyan-400"
-                  }`}
-                  style={{ width: `${hourlyPct}%` }}
-                />
-              </div>
-              <div className="text-[11px] text-slate-400 mt-1.5">
-                Daily: {quota.daily_used}/{quota.daily_limit} used
-              </div>
+              {recentDocs.length === 0 ? (
+                <div className="px-3 text-xs text-zinc-600">No documents yet</div>
+              ) : (
+                <div className="space-y-0.5">
+                  {recentDocs.map((doc) => (
+                    <NavLink
+                      key={doc.id}
+                      to={`/documents/${doc.id}/editor`}
+                      className={({ isActive }) =>
+                        `flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs transition ${
+                          isActive
+                            ? "bg-[#222226] text-white font-medium"
+                            : "text-zinc-400 hover:text-zinc-100 hover:bg-[#1A1A1E]"
+                        }`
+                      }
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                          DOC_DOT_COLORS[doc.doc_type] || "bg-cyan-400"
+                        }`}
+                      />
+                      <span className="truncate">{doc.title}</span>
+                    </NavLink>
+                  ))}
+                </div>
+              )}
             </div>
           )}
+        </div>
 
-          {user.plan_tier === "free" && (
+        {/* Bottom User Profile & Quota Footer */}
+        <div className="p-3 border-t border-[#1F1F23] space-y-2">
+          {!collapsed && user.plan_tier === "free" && user.role !== "admin" && (
             <button
-              onClick={handleUpgrade}
+              type="button"
+              onClick={handleQuickUpgrade}
               disabled={upgrading}
-              className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-orange-500 text-obsidian font-bold text-xs py-2 px-3 hover:opacity-95 transition disabled:opacity-50"
+              className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-500/20 to-cyan-500/20 border border-amber-500/30 py-1.5 px-2.5 text-[11px] font-semibold text-amber-300 hover:border-amber-400 transition"
             >
               <Crown className="h-3.5 w-3.5" />
-              {upgrading ? "Processing..." : "Upgrade to Premium (20/hr)"}
+              {upgrading ? "Upgrading..." : "Upgrade to Pro (20/hr)"}
             </button>
           )}
 
-          <div className="flex items-center justify-between pt-1">
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-white truncate">{user.name}</div>
-              <div className="text-[11px] text-slate-400 truncate">{user.email}</div>
+          <div className="flex items-center justify-between gap-2 px-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="h-7 w-7 rounded-full bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center text-xs font-bold text-cyan-300 shrink-0">
+                {user.name.charAt(0).toUpperCase()}
+              </div>
+              {!collapsed && (
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-zinc-200 truncate">{user.name}</div>
+                  <div className="text-[10px] text-zinc-500 uppercase">
+                    {user.plan_tier} &bull; {user.quota.hourly_remaining}/{user.quota.hourly_limit} AI
+                  </div>
+                </div>
+              )}
             </div>
             <button
-              onClick={handleLogout}
+              type="button"
+              onClick={logout}
               title="Sign out"
-              className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition"
+              className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-[#1E1E22] transition shrink-0"
             >
               <LogOut className="h-4 w-4" />
             </button>
@@ -152,17 +222,9 @@ export const AppShell: React.FC = () => {
         </div>
       </aside>
 
-      {/* Main Workspace */}
-      <main className="flex-1 flex flex-col min-w-0">
-        {billingBanner && (
-          <div className="bg-emerald-600 text-white text-xs font-medium px-6 py-2.5 flex items-center justify-between">
-            <span>{billingBanner}</span>
-            <button onClick={() => setBillingBanner(null)} className="underline ml-4">
-              Dismiss
-            </button>
-          </div>
-        )}
-        <div className="flex-1 p-6 md:p-8 max-w-7xl w-full mx-auto">
+      {/* Main Content Area */}
+      <main className="flex-1 overflow-y-auto">
+        <div className="max-w-6xl mx-auto px-6 py-8">
           <Outlet />
         </div>
       </main>

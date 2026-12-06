@@ -1,47 +1,59 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api, setAccessToken } from "../api/client";
-// ../api/client
-import {
-  AuthTokenResponse,
-  MockPaymentNotificationResponse,
-  User,
-} from "../types/api";
+import { AuthTokenResponse, User } from "../types/api";
 
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
   loginWithGoogle: (idToken: string) => Promise<void>;
+  loginWithGithub: (code: string) => Promise<void>;
   loginAsAdmin: (email: string, password: string) => Promise<void>;
-  refreshUser: () => Promise<void>;
-  simulatePremiumUpgrade: () => Promise<MockPaymentNotificationResponse>;
   logout: () => Promise<void>;
+  refreshUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState(true);
 
-  const restoreSession = useCallback(async () => {
+  const refreshUser = useCallback(async () => {
     try {
-      const res = await api.post<AuthTokenResponse>("/auth/refresh");
-      setAccessToken(res.data.access_token);
-      setUser(res.data.user);
+      const res = await api.get<User>("/auth/me");
+      setUser(res.data);
     } catch {
-      setAccessToken(null);
       setUser(null);
-    } finally {
-      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    restoreSession();
-  }, [restoreSession]);
+    (async () => {
+      try {
+        const res = await api.post<AuthTokenResponse>("/auth/refresh");
+        setAccessToken(res.data.access_token);
+        setUser(res.data.user);
+      } catch {
+        setAccessToken(null);
+        setUser(null);
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
 
   const loginWithGoogle = async (idToken: string) => {
     const res = await api.post<AuthTokenResponse>("/auth/google", { id_token: idToken });
+    setAccessToken(res.data.access_token);
+    setUser(res.data.user);
+  };
+
+  const loginWithGithub = async (code: string) => {
+    const redirectUri = `${window.location.origin}/auth/github/callback`;
+    const res = await api.post<AuthTokenResponse>("/auth/github", {
+      code,
+      redirect_uri: redirectUri,
+    });
     setAccessToken(res.data.access_token);
     setUser(res.data.user);
   };
@@ -50,17 +62,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const res = await api.post<AuthTokenResponse>("/auth/admin/login", { email, password });
     setAccessToken(res.data.access_token);
     setUser(res.data.user);
-  };
-
-  const refreshUser = async () => {
-    const res = await api.get<User>("/auth/me");
-    setUser(res.data);
-  };
-
-  const simulatePremiumUpgrade = async () => {
-    const res = await api.post<MockPaymentNotificationResponse>("/auth/mock-upgrade");
-    setUser(res.data.user);
-    return res.data;
   };
 
   const logout = async () => {
@@ -78,10 +79,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         loading,
         loginWithGoogle,
+        loginWithGithub,
         loginAsAdmin,
-        refreshUser,
-        simulatePremiumUpgrade,
         logout,
+        refreshUser,
       }}
     >
       {children}
@@ -89,8 +90,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 };
 
-export function useAuth(): AuthContextValue {
+export const useAuth = (): AuthContextValue => {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used inside AuthProvider");
   return ctx;
-}
+};
