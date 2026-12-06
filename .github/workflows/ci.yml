@@ -48,6 +48,9 @@ jobs:
           DATABASE_URL: "sqlite://"
           JWT_SECRET_KEY: "ci-test-jwt-secret-key-at-least-32-chars"
           GOOGLE_CLIENT_ID: "ci-test-google-client-id.apps.googleusercontent.com"
+          GITHUB_CLIENT_ID: "ci-test-github-client-id"
+          GITHUB_CLIENT_SECRET: "ci-test-github-client-secret"
+          GITHUB_REDIRECT_URI: "http://localhost:5173/auth/github/callback"
           ADMIN_EMAIL: "owner@bidkit.com"
           ADMIN_PASSWORD: "Admin@BidKit2026!"
         run: pytest -v
@@ -80,4 +83,5 @@ jobs:
         env:
           VITE_API_BASE_URL: "http://localhost:8000/api/v1"
           VITE_GOOGLE_CLIENT_ID: "ci-test-google-client-id.apps.googleusercontent.com"
+          VITE_GITHUB_CLIENT_ID: "ci-test-github-client-id"
         run: npm run build

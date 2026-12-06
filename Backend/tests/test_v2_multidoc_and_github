@@ -1,0 +1,283 @@
+import json
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+from google import genai
+
+from app.core.config import settings
+from app.services.exporter_service import PdfExporter
+
+
+def test_github_oauth_login_and_email_account_linking(
+    client: TestClient,
+    freelancer_a_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Fetch Alice's existing user ID (created via Google OAuth in fixture)
+    me_res = client.get("/api/v1/auth/me", headers=freelancer_a_headers)
+    assert me_res.status_code == 200
+    alice_id = me_res.json()["id"]
+
+    mock_gh_profile = {
+        "github_id": "gh-998877",
+        "email": "alice@freelance.dev",
+        "name": "Alice on GitHub",
+        "avatar_url": "https://avatars.githubusercontent.com/u/998877",
+    }
+
+    def fake_exchange(_code: str, _redirect_uri: str | None = None) -> dict[str, str | None]:
+        return mock_gh_profile
+
+    monkeypatch.setattr("app.services.auth_service.exchange_github_oauth_code", fake_exchange)
+
+    # 1. Signing in with GitHub using Alice's verified email links to her existing account
+    link_res = client.post(
+        "/api/v1/auth/github",
+        json={"code": "valid-gh-code-1", "redirect_uri": "http://localhost:5173/auth/github/callback"},
+    )
+    assert link_res.status_code == 200
+    assert link_res.json()["user"]["id"] == alice_id
+    assert link_res.json()["user"]["email"] == "alice@freelance.dev"
+
+    # 2. Signing in with a brand-new GitHub account provisions a new Freelancer user
+    mock_gh_profile.update(
+        {
+            "github_id": "gh-112233",
+            "email": "newdev@github.example",
+            "name": "New GitHub Developer",
+        }
+    )
+    new_res = client.post("/api/v1/auth/github", json={"code": "valid-gh-code-2"})
+    assert new_res.status_code == 200
+    new_user = new_res.json()["user"]
+    assert new_user["id"] != alice_id
+    assert new_user["role"] == "freelancer"
+    assert new_user["plan_tier"] == "free"
+
+
+def test_multidocument_ai_generation_and_filtering(
+    client: TestClient,
+    freelancer_a_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-api-key")
+    mock_payload = {"text": ""}
+
+    class FakeModels:
+        def generate_content(self, **_kwargs):
+            return SimpleNamespace(parsed=None, text=mock_payload["text"])
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            self.models = FakeModels()
+
+    monkeypatch.setattr(genai, "Client", FakeClient)
+
+    # 1. Generate and save an Academic Assignment (no client_id required)
+    mock_payload["text"] = json.dumps(
+        {
+            "title": "Line Encoding Schemes & Signal Analysis",
+            "abstract": "Comparative analysis of NRZ-L, NRZI, and Manchester encoding.",
+            "problem_statement": "Evaluate DC component and synchronization properties.",
+            "methodology_and_design": "- Model bitstreams\n- Simulate transitions",
+            "implementation_and_analysis": "Manchester guarantees mid-bit transitions.",
+            "conclusion_and_references": "1. Stallings, Data and Computer Communications.",
+            "keywords": ["NRZ-L", "NRZI", "Manchester"],
+            "visual_necessity_score": 8,
+            "visual_type": "mermaid",
+            "diagram_code": "flowchart LR\n  A([Bitstream]) --> B[[Encoder]] --> C[(Signal Trace)]",
+            "visual_reason": "Signal pipeline diagram clarifies encoding stages.",
+        }
+    )
+    assign_res = client.post(
+        "/api/v1/ai/generate-document",
+        headers=freelancer_a_headers,
+        json={
+            "doc_type": "assignment",
+            "project_brief": "Compare NRZ-L and NRZI line encoding schemes for Data Communications.",
+            "visual_mode": "auto",
+            "diagram_style": "flowchart",
+            "metadata_json": {
+                "course_code": "CSC-321",
+                "course_title": "Computer Networks",
+                "student_name": "Abdul Moid",
+                "instructor_name": "Dr. Ahmed",
+            },
+            "save_as_draft": True,
+        },
+    )
+    assert assign_res.status_code == 200
+    assign_data = assign_res.json()
+    assert assign_data["doc_type"] == "assignment"
+    assert assign_data["saved_proposal"]["client_id"] is None
+    assert assign_data["saved_proposal"]["metadata_json"]["course_code"] == "CSC-321"
+
+    # 2. Generate and save a CV / Resume (diagrams omitted by default in auto mode)
+    mock_payload["text"] = json.dumps(
+        {
+            "full_name_and_headline": "Abdul Moid — Full-Stack Software Engineer",
+            "target_role": "Full-Stack Software Engineer",
+            "professional_summary": "Backend and full-stack engineer experienced in FastAPI, .NET, and React.",
+            "technical_skills": "- Languages: C#, Python, TypeScript\n- Frameworks: FastAPI, ASP.NET Core, React",
+            "experience_and_projects": "- Built BidKit multi-document SaaS with WeasyPrint A4 PDF engine.",
+            "education_and_certifications": "BS Software Engineering, Bahria University Islamabad.",
+            "core_competencies": ["FastAPI", "ASP.NET Core", "React", "PostgreSQL", "Docker"],
+            "visual_necessity_score": 2,
+            "visual_type": "none",
+            "diagram_code": None,
+            "visual_reason": "Clean ATS resume layout.",
+        }
+    )
+    cv_res = client.post(
+        "/api/v1/ai/generate-document",
+        headers=freelancer_a_headers,
+        json={
+            "doc_type": "cv_resume",
+            "project_brief": "Full-Stack Engineer skilled in C#, .NET, FastAPI, React, PostgreSQL, and Docker.",
+            "visual_mode": "auto",
+            "metadata_json": {"candidate_name": "Abdul Moid", "location": "Islamabad, Pakistan"},
+            "save_as_draft": True,
+        },
+    )
+    assert cv_res.status_code == 200
+    assert cv_res.json()["visual_type"] == "none"
+    assert cv_res.json()["saved_proposal"]["doc_type"] == "cv_resume"
+
+    # 3. Generate and save a Technical Report with a Sequence Diagram
+    mock_payload["text"] = json.dumps(
+        {
+            "title": "PostgreSQL & Redis Latency Optimization Report",
+            "executive_summary": "Reduced p95 API latency by 62% using Redis read-through caching.",
+            "objectives_and_findings": "- Profiled slow SQL joins\n- Added composite indexes",
+            "architecture_and_analysis": "Cache hit ratio reached 91% under load testing.",
+            "recommendations": "Roll out Redis caching to all read-heavy endpoints.",
+            "key_takeaways": ["62% lower p95 latency", "91% cache hit ratio"],
+            "visual_necessity_score": 9,
+            "visual_type": "mermaid",
+            "diagram_code": "sequenceDiagram\n  Client->>API: GET /documents\n  API->>Redis: Lookup key\n  Redis-->>API: Cached JSON",
+            "visual_reason": "Sequence diagram illustrates cache-aside flow.",
+        }
+    )
+    report_res = client.post(
+        "/api/v1/ai/generate-document",
+        headers=freelancer_a_headers,
+        json={
+            "doc_type": "report",
+            "project_brief": "Write a technical performance report on PostgreSQL indexing and Redis caching.",
+            "visual_mode": "mermaid",
+            "diagram_style": "sequence",
+            "metadata_json": {"author_name": "Abdul Moid", "organization": "BidKit Engineering"},
+            "save_as_draft": True,
+        },
+    )
+    assert report_res.status_code == 200
+    assert "sequenceDiagram" in report_res.json()["diagram_code"]
+
+    # 4. Filter documents by doc_type via /api/v1/documents
+    filtered = client.get("/api/v1/documents?doc_type=assignment", headers=freelancer_a_headers)
+    assert filtered.status_code == 200
+    assert len(filtered.json()) == 1
+    assert filtered.json()[0]["doc_type"] == "assignment"
+
+    all_docs = client.get("/api/v1/documents", headers=freelancer_a_headers)
+    assert all_docs.status_code == 200
+    assert len(all_docs.json()) == 3
+
+
+def test_multidocument_vector_svg_export_and_live_metadata_edit(
+    client: TestClient,
+    freelancer_a_headers: dict[str, str],
+) -> None:
+    templates = client.get("/api/v1/templates", headers=freelancer_a_headers).json()
+    template_id = templates[0]["id"]
+
+    # Verify SVG sanitizer strips <script> tags while keeping vector SVG markup
+    raw_svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="80">'
+        "<rect width='240' height='80' fill='#0F172A'/>"
+        "<script>alert('xss')</script>"
+        "</svg>"
+    )
+    sanitized = PdfExporter._sanitize_svg(raw_svg)
+    assert sanitized is not None
+    assert "<svg" in sanitized
+    assert "<script>" not in sanitized
+
+    # Create and export each of the 3 v2 document types as real A4 PDFs
+    doc_payloads = [
+        {
+            "doc_type": "assignment",
+            "title": "Software Construction Architecture Lab",
+            "metadata_json": {
+                "course_code": "CSC-313",
+                "student_name": "Abdul Moid",
+                "abstract": "Initial abstract.",
+            },
+            "visual_type": "mermaid",
+            "diagram_code": "flowchart TD\n  A([Client]) --> B[(PostgreSQL)]",
+        },
+        {
+            "doc_type": "cv_resume",
+            "title": "Abdul Moid — Backend & Full-Stack Engineer",
+            "metadata_json": {
+                "candidate_name": "Abdul Moid",
+                "target_role": "Full-Stack Software Engineer",
+                "core_competencies": ["C#", ".NET", "FastAPI", "React"],
+            },
+            "visual_type": "none",
+        },
+        {
+            "doc_type": "report",
+            "title": "Q4 API Reliability & Architecture Review",
+            "metadata_json": {
+                "author_name": "Abdul Moid",
+                "organization": "Engineering",
+                "key_takeaways": ["99.95% uptime", "Zero schema regressions"],
+            },
+            "visual_type": "mermaid",
+            "diagram_code": "erDiagram\n  USER ||--o{ DOCUMENT : owns",
+        },
+    ]
+
+    for item in doc_payloads:
+        create_res = client.post(
+            "/api/v1/documents",
+            headers=freelancer_a_headers,
+            json={
+                "doc_type": item["doc_type"],
+                "template_id": template_id,
+                "title": item["title"],
+                "metadata_json": item["metadata_json"],
+                "scope": "Detailed overview and problem context for this A4 document.",
+                "deliverables": "- Core deliverable A\n- Core deliverable B",
+                "timeline": "Phase 1 and Phase 2 execution details.",
+                "terms": "Standard references and closing notes.",
+                "visual_type": item["visual_type"],
+                "diagram_code": item.get("diagram_code"),
+            },
+        )
+        assert create_res.status_code == 201
+        doc_id = create_res.json()["id"]
+
+        if item["doc_type"] == "assignment":
+            live_edit = client.patch(
+                f"/api/v1/documents/{doc_id}/live-text",
+                headers=freelancer_a_headers,
+                json={
+                    "title": "Software Construction Architecture Lab (Final)",
+                    "metadata_json": {"abstract": "Updated inline abstract."},
+                },
+            )
+            assert live_edit.status_code == 200
+            assert live_edit.json()["metadata_json"]["abstract"] == "Updated inline abstract."
+
+        pdf_res = client.post(
+            f"/api/v1/documents/{doc_id}/export-pdf",
+            headers=freelancer_a_headers,
+            json={"rendered_svg": raw_svg if item["visual_type"] == "mermaid" else None},
+        )
+        assert pdf_res.status_code == 200
+        assert pdf_res.headers["content-type"] == "application/pdf"
+        assert pdf_res.content.startswith(b"%PDF-")
+        assert f'{item["doc_type"]}_' in pdf_res.headers["content-disposition"]
