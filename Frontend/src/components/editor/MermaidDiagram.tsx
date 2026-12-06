@@ -1,62 +1,98 @@
 import React, { useEffect, useId, useState } from "react";
 import mermaid from "mermaid";
 
-mermaid.initialize({
-  startOnLoad: false,
-  theme: "default",
-  securityLevel: "loose",
-  fontFamily: "Inter, Segoe UI, sans-serif",
-});
-
-interface MermaidDiagramProps {
+interface MermaidRendererProps {
   code: string;
+  accentColor?: string;
+  onSvgRendered?: (svg: string) => void;
 }
 
-export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ code }) => {
+export const MermaidRenderer: React.FC<MermaidRendererProps> = ({
+  code,
+  accentColor = "#0F172A",
+  onSvgRendered,
+}) => {
   const uniqueId = useId().replace(/:/g, "");
-  const [svg, setSvg] = useState<string>("");
+  const [svgContent, setSvgContent] = useState<string>("");
   const [renderError, setRenderError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
 
-    async function renderChart() {
-      if (!code.trim()) {
-        setSvg("");
+    const renderDiagram = async () => {
+      const trimmed = code.trim();
+      if (!trimmed) {
+        setSvgContent("");
+        onSvgRendered?.("");
         return;
       }
+
       try {
-        setRenderError(null);
-        const { svg: renderedSvg } = await mermaid.render(`bidkit-mmd-${uniqueId}`, code.trim());
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: "loose",
+          theme: "base",
+          themeVariables: {
+            fontFamily: "Inter, DejaVu Sans, Arial, sans-serif",
+            fontSize: "13px",
+            primaryColor: "#F8FAFC",
+            primaryTextColor: "#0F172A",
+            primaryBorderColor: accentColor,
+            lineColor: accentColor,
+            secondaryColor: "#F1F5F9",
+            tertiaryColor: "#FFFFFF",
+            clusterBkg: "#F8FAFC",
+            clusterBorder: "#CBD5E1",
+            actorBorder: accentColor,
+            actorBkg: "#F8FAFC",
+            actorTextColor: "#0F172A",
+            signalColor: "#0F172A",
+            signalTextColor: "#0F172A",
+          },
+        });
+
+        const { svg } = await mermaid.render(`bidkit-mermaid-${uniqueId}-${Date.now()}`, trimmed);
         if (!cancelled) {
-          setSvg(renderedSvg);
+          setSvgContent(svg);
+          setRenderError(null);
+          onSvgRendered?.(svg);
         }
       } catch (err) {
         if (!cancelled) {
           setRenderError(err instanceof Error ? err.message : "Invalid Mermaid diagram syntax.");
+          setSvgContent("");
+          onSvgRendered?.("");
         }
       }
-    }
+    };
 
-    renderChart();
+    renderDiagram();
     return () => {
       cancelled = true;
     };
-  }, [code, uniqueId]);
+  }, [code, accentColor, uniqueId, onSvgRendered]);
 
   if (renderError) {
     return (
-      <div className="rounded border border-amber-300 bg-amber-50 p-3 text-left text-xs text-amber-900">
-        <div className="font-semibold mb-1">Diagram Syntax Preview Notice</div>
+      <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+        <div className="font-semibold mb-1">Diagram Syntax Preview Fallback</div>
         <pre className="whitespace-pre-wrap font-mono text-[11px] text-slate-700">{code}</pre>
+      </div>
+    );
+  }
+
+  if (!svgContent) {
+    return (
+      <div className="py-6 text-center text-xs text-slate-400">
+        Rendering vector diagram...
       </div>
     );
   }
 
   return (
     <div
-      className="flex justify-center overflow-x-auto py-1 [&_svg]:max-h-[230px] [&_svg]:max-w-full"
-      dangerouslySetInnerHTML={{ __html: svg }}
+      className="w-full overflow-x-auto flex justify-center [&_svg]:max-w-full [&_svg]:h-auto"
+      dangerouslySetInnerHTML={{ __html: svgContent }}
     />
   );
 };

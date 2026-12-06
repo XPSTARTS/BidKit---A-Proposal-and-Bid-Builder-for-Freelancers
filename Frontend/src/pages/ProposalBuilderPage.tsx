@@ -128,8 +128,7 @@ export const ProposalBuilderPage: React.FC = () => {
         score: data.visual_necessity_score,
         type: data.visual_type,
         reason: data.visual_reason,
-        model: data.model_used,
-      });
+        model: data.model_used ?? "gemini",      });
       await refreshUser();
     } catch (err) {
       setError(extractApiError(err));

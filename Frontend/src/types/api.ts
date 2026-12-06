@@ -128,6 +128,7 @@ export interface AIGenerateProposalResponse {
   visual_reason: string;
   suggested_items: ProposalItem[];
   saved_proposal?: Proposal | null;
+  model_used?: string;
   quota: QuotaStatus;
 }
 
@@ -208,3 +209,12 @@ export interface AdminClientDetail {
   freelancer_email: string;
   proposal_count: number;
 }
+
+export interface ClientPayload {
+  name: string;
+  email: string;
+  company?: string | null;
+  phone?: string | null;
+  notes?: string | null;
+}
+
