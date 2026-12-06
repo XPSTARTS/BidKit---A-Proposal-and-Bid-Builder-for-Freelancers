@@ -4,7 +4,8 @@ import { GoogleOAuthProvider } from "@react-oauth/google";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { AppShell } from "./components/layout/AppShell";
 import { LoginPage } from "./pages/LoginPage";
-import { DashboardPage } from "./pages/DashboardPage";
+import { GitHubCallbackPage } from "./pages/GitHubCallbackPage";
+import { DocumentHubPage } from "./pages/DocumentHubPage";
 import { ClientsPage } from "./pages/ClientsPage";
 import { ProposalsPage } from "./pages/ProposalsPage";
 import { ProposalBuilderPage } from "./pages/ProposalBuilderPage";
@@ -15,8 +16,8 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
   const { user, loading } = useAuth();
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm text-slate-500">
-        Restoring BidKit session...
+      <div className="min-h-screen flex items-center justify-center bg-[#111113] text-xs text-zinc-400">
+        Restoring BidKit studio session...
       </div>
     );
   }
@@ -40,6 +41,7 @@ export const App: React.FC = () => {
         <BrowserRouter>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/auth/github/callback" element={<GitHubCallbackPage />} />
             <Route
               path="/"
               element={
@@ -48,7 +50,9 @@ export const App: React.FC = () => {
                 </ProtectedRoute>
               }
             >
-              <Route index element={<DashboardPage />} />
+              <Route index element={<DocumentHubPage />} />
+              <Route path="documents" element={<ProposalsPage />} />
+              <Route path="documents/:id/editor" element={<ProposalEditorPage />} />
               <Route path="clients" element={<ClientsPage />} />
               <Route path="proposals" element={<ProposalsPage />} />
               <Route path="proposals/new" element={<ProposalBuilderPage />} />

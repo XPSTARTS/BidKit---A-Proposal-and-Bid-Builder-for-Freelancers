@@ -9,75 +9,87 @@ import {
   Trash2,
 } from "lucide-react";
 import { api, extractApiError } from "../api/client";
-import { Proposal, ProposalStatus } from "../types/api";
+import { DashboardStatsResponse, DocumentType, Proposal, ProposalStatus } from "../types/api";
 
-const STATUS_TABS: Array<"All" | ProposalStatus> = [
-  "All",
-  "Draft",
-  "Exported",
-  "Sent",
-  "Won",
-  "Lost",
+const TYPE_TABS: Array<{ id: "all" | DocumentType; label: string }> = [
+  { id: "all", label: "All Documents" },
+  { id: "proposal", label: "Proposals" },
+  { id: "assignment", label: "Assignments" },
+  { id: "cv_resume", label: "CV / Resumes" },
+  { id: "report", label: "Reports" },
 ];
 
+const TYPE_BADGES: Record<DocumentType, { label: string; style: string }> = {
+  proposal: { label: "Proposal", style: "bg-cyan-500/15 text-cyan-300 border-cyan-500/30" },
+  assignment: { label: "Assignment", style: "bg-violet-500/15 text-violet-300 border-violet-500/30" },
+  cv_resume: { label: "CV / Resume", style: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" },
+  report: { label: "Report", style: "bg-amber-500/15 text-amber-300 border-amber-500/30" },
+};
+
 const STATUS_STYLES: Record<ProposalStatus, string> = {
-  Draft: "bg-slate-100 text-slate-700",
-  Exported: "bg-indigo-100 text-indigo-700",
-  Sent: "bg-amber-100 text-amber-800",
-  Won: "bg-emerald-100 text-emerald-700",
-  Lost: "bg-rose-100 text-rose-700",
+  Draft: "bg-zinc-800 text-zinc-300",
+  Exported: "bg-indigo-500/20 text-indigo-300",
+  Sent: "bg-amber-500/20 text-amber-300",
+  Won: "bg-emerald-500/20 text-emerald-300",
+  Lost: "bg-rose-500/20 text-rose-300",
 };
 
 export const ProposalsPage: React.FC = () => {
-  const [proposals, setProposals] = useState<Proposal[]>([]);
-  const [activeStatus, setActiveStatus] = useState<"All" | ProposalStatus>("All");
+  const [documents, setDocuments] = useState<Proposal[]>([]);
+  const [stats, setStats] = useState<DashboardStatsResponse | null>(null);
+  const [activeType, setActiveType] = useState<"all" | DocumentType>("all");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
 
-  const loadProposals = useCallback(async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
       const params: Record<string, string> = {};
-      if (activeStatus !== "All") params.status = activeStatus;
+      if (activeType !== "all") params.doc_type = activeType;
       if (search.trim()) params.search = search.trim();
-      const res = await api.get<Proposal[]>("/proposals", { params });
-      setProposals(res.data);
+
+      const [docsRes, statsRes] = await Promise.all([
+        api.get<Proposal[]>("/documents", { params }),
+        api.get<DashboardStatsResponse>("/dashboard"),
+      ]);
+      setDocuments(docsRes.data);
+      setStats(statsRes.data);
     } catch (err) {
       alert(extractApiError(err));
     } finally {
       setLoading(false);
     }
-  }, [activeStatus, search]);
+  }, [activeType, search]);
 
   useEffect(() => {
-    const timer = setTimeout(loadProposals, 250);
+    const timer = setTimeout(loadData, 200);
     return () => clearTimeout(timer);
-  }, [loadProposals]);
+  }, [loadData]);
 
-  const handleQuickPdf = async (proposal: Proposal) => {
+  const handleQuickPdf = async (doc: Proposal) => {
     try {
-      const res = await api.get(`/proposals/${proposal.id}/export-pdf`, {
+      const res = await api.get(`/documents/${doc.id}/export-pdf`, {
         responseType: "blob",
       });
       const url = window.URL.createObjectURL(new Blob([res.data], { type: "application/pdf" }));
       const link = document.createElement("a");
       link.href = url;
-      link.download = `BidKit_${proposal.title.replace(/[^a-zA-Z0-9_-]+/g, "_")}.pdf`;
+      link.download = `${doc.doc_type}_${doc.title.replace(/[^a-zA-Z0-9_-]+/g, "_")}.pdf`;
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-      await loadProposals();
+      await loadData();
     } catch (err) {
       alert(extractApiError(err));
     }
   };
 
-  const handleDelete = async (proposal: Proposal) => {
-    if (!window.confirm(`Delete proposal "${proposal.title}"?`)) return;
+  const handleDelete = async (doc: Proposal) => {
+    if (!window.confirm(`Delete "${doc.title}"?`)) return;
     try {
-      await api.delete(`/proposals/${proposal.id}`);
-      await loadProposals();
+      await api.delete(`/documents/${doc.id}`);
+      await loadData();
     } catch (err) {
       alert(extractApiError(err));
     }
@@ -87,132 +99,168 @@ export const ProposalsPage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Proposals &amp; Live Studio</h1>
-          <p className="text-sm text-slate-500">
-            Open any proposal in the Live A4 Canvas for text-only edits, diagrams, and PDF export.
+          <h1 className="text-2xl font-bold text-white">Document Library &amp; Pipeline</h1>
+          <p className="text-xs text-zinc-400">
+            Manage all generated Proposals, Assignments, CVs/Resumes, and Technical Reports.
           </p>
         </div>
         <Link
-          to="/proposals/new"
-          className="inline-flex items-center gap-2 rounded-lg bg-obsidian text-white px-4 py-2.5 text-sm font-semibold hover:bg-slate-800 transition"
+          to="/"
+          className="inline-flex items-center gap-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 px-4 py-2.5 text-xs font-bold transition"
         >
-          <FilePlus2 className="h-4 w-4 text-cyan-400" />
-          Create Proposal
+          <FilePlus2 className="h-4 w-4" />
+          New Document
         </Link>
       </div>
 
-      {/* Filters */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap gap-1.5 bg-white p-1 rounded-lg border border-slate-200">
-          {STATUS_TABS.map((tab) => (
+      {/* Compact Pipeline KPI Bar */}
+      {stats && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="rounded-xl bg-[#1A1A1E] border border-[#27272C] p-4">
+            <div className="text-[11px] text-zinc-500">Total Documents</div>
+            <div className="mt-1 text-xl font-bold text-white">{stats.total_proposals}</div>
+          </div>
+          <div className="rounded-xl bg-[#1A1A1E] border border-[#27272C] p-4">
+            <div className="text-[11px] text-zinc-500">Active Proposal Pipeline</div>
+            <div className="mt-1 text-xl font-bold text-cyan-400">
+              ${Number(stats.pipeline_value).toLocaleString()}
+            </div>
+          </div>
+          <div className="rounded-xl bg-[#1A1A1E] border border-[#27272C] p-4">
+            <div className="text-[11px] text-zinc-500">Won Proposal Revenue</div>
+            <div className="mt-1 text-xl font-bold text-emerald-400">
+              ${Number(stats.won_revenue).toLocaleString()}
+            </div>
+          </div>
+          <div className="rounded-xl bg-[#1A1A1E] border border-[#27272C] p-4">
+            <div className="text-[11px] text-zinc-500">Follow-Ups Due (&gt;5d)</div>
+            <div className="mt-1 text-xl font-bold text-amber-400">
+              {stats.followup_required_count}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Filter Tabs & Search */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1.5 bg-[#1A1A1E] p-1 rounded-xl border border-[#27272C]">
+          {TYPE_TABS.map((tab) => (
             <button
-              key={tab}
-              onClick={() => setActiveStatus(tab)}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition ${
-                activeStatus === tab
-                  ? "bg-obsidian text-white"
-                  : "text-slate-600 hover:bg-slate-100"
+              key={tab.id}
+              onClick={() => setActiveType(tab.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                activeType === tab.id
+                  ? "bg-cyan-500 text-zinc-950"
+                  : "text-zinc-400 hover:text-white hover:bg-[#232329]"
               }`}
             >
-              {tab}
+              {tab.label}
             </button>
           ))}
         </div>
 
         <div className="relative w-full sm:w-72">
-          <Search className="h-4 w-4 text-slate-400 absolute left-3 top-2.5" />
+          <Search className="h-4 w-4 text-zinc-500 absolute left-3 top-2.5" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search proposal title..."
-            className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-1.5 text-sm focus:border-cyan-500 focus:outline-none"
+            placeholder="Search documents..."
+            className="w-full rounded-xl bg-[#1A1A1E] border border-[#27272C] pl-9 pr-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-cyan-500 focus:outline-none"
           />
         </div>
       </div>
 
-      {/* Table */}
-      <div className="rounded-xl bg-white border border-slate-200 shadow-sm overflow-hidden">
+      {/* Documents Table */}
+      <div className="rounded-2xl bg-[#1A1A1E] border border-[#27272C] overflow-hidden">
         {loading ? (
-          <div className="p-8 text-sm text-slate-500">Loading proposals...</div>
-        ) : proposals.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">
-            No proposals match this filter. Click <strong>Create Proposal</strong> to draft one.
+          <div className="p-8 text-xs text-zinc-400">Loading documents...</div>
+        ) : documents.length === 0 ? (
+          <div className="p-10 text-center text-xs text-zinc-400">
+            No documents found. Return to the{" "}
+            <Link to="/" className="text-cyan-400 font-semibold underline">
+              Document Hub
+            </Link>{" "}
+            to generate your first document.
           </div>
         ) : (
-          <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-200">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-[#141417] text-[11px] uppercase text-zinc-500 border-b border-[#27272C]">
               <tr>
-                <th className="px-5 py-3">Title &amp; Template</th>
-                <th className="px-5 py-3">Client</th>
+                <th className="px-5 py-3">Document &amp; Type</th>
+                <th className="px-5 py-3">Context / Client</th>
                 <th className="px-5 py-3">Status</th>
-                <th className="px-5 py-3 text-right">Total</th>
+                <th className="px-5 py-3 text-right">Value</th>
                 <th className="px-5 py-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {proposals.map((p) => (
-                <tr key={p.id} className="hover:bg-slate-50/70">
-                  <td className="px-5 py-3">
-                    <div className="font-semibold text-slate-900">{p.title}</div>
-                    <div className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
-                      <span>{p.template.name}</span>
-                      {p.visual_type !== "none" && (
-                        <span className="rounded bg-cyan-50 text-cyan-700 px-1.5 py-0.5 text-[10px] font-bold uppercase">
-                          {p.visual_type}
+            <tbody className="divide-y divide-[#232329]">
+              {documents.map((doc) => {
+                const badge = TYPE_BADGES[doc.doc_type] || TYPE_BADGES.proposal;
+                const contextLabel = doc.client
+                  ? `${doc.client.name}${doc.client.company ? ` (${doc.client.company})` : ""}`
+                  : doc.metadata_json?.course_code ||
+                    doc.metadata_json?.target_role ||
+                    doc.metadata_json?.organization ||
+                    "Standalone A4";
+
+                return (
+                  <tr key={doc.id} className="hover:bg-[#202026] transition">
+                    <td className="px-5 py-3.5">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${badge.style}`}
+                        >
+                          {badge.label}
                         </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-5 py-3 text-slate-600">
-                    <div>{p.client.name}</div>
-                    {p.client.company && (
-                      <div className="text-xs text-slate-400">{p.client.company}</div>
-                    )}
-                  </td>
-                  <td className="px-5 py-3">
-                    <span
-                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                        STATUS_STYLES[p.status]
-                      }`}
-                    >
-                      {p.status}
-                    </span>
-                    {p.needs_followup && (
-                      <div className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-amber-700">
-                        <AlertTriangle className="h-3 w-3" />
-                        Follow-up due ({p.days_since_sent}d)
+                        <span className="font-semibold text-zinc-100 text-sm">{doc.title}</span>
                       </div>
-                    )}
-                  </td>
-                  <td className="px-5 py-3 text-right font-semibold text-slate-900">
-                    ${Number(p.total).toLocaleString()}
-                  </td>
-                  <td className="px-5 py-3 text-right space-x-2">
-                    <Link
-                      to={`/proposals/${p.id}/editor`}
-                      className="inline-flex items-center gap-1 rounded-md bg-cyan-50 text-cyan-800 px-2.5 py-1.5 text-xs font-semibold hover:bg-cyan-100"
-                    >
-                      <Edit3 className="h-3.5 w-3.5" />
-                      Live Edit
-                    </Link>
-                    <button
-                      onClick={() => handleQuickPdf(p)}
-                      title="Export PDF"
-                      className="p-1.5 text-slate-500 hover:text-slate-900"
-                    >
-                      <Download className="h-4 w-4" />
-                    </button>
-                    <button
-                      onClick={() => handleDelete(p)}
-                      title="Delete"
-                      className="p-1.5 text-slate-500 hover:text-rose-600"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="px-5 py-3.5 text-zinc-400">{contextLabel}</td>
+                    <td className="px-5 py-3.5">
+                      <span
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                          STATUS_STYLES[doc.status]
+                        }`}
+                      >
+                        {doc.status}
+                      </span>
+                      {doc.needs_followup && (
+                        <div className="mt-1 flex items-center gap-1 text-[11px] text-amber-400">
+                          <AlertTriangle className="h-3 w-3" />
+                          Follow-up due ({doc.days_since_sent}d)
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-5 py-3.5 text-right font-semibold text-zinc-200">
+                      {doc.doc_type === "proposal" ? `$${Number(doc.total).toLocaleString()}` : "—"}
+                    </td>
+                    <td className="px-5 py-3.5 text-right space-x-2">
+                      <Link
+                        to={`/documents/${doc.id}/editor`}
+                        className="inline-flex items-center gap-1 rounded-lg bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 px-2.5 py-1.5 text-xs font-semibold hover:bg-cyan-500/25"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                        Open A4
+                      </Link>
+                      <button
+                        onClick={() => handleQuickPdf(doc)}
+                        title="Export PDF"
+                        className="p-1.5 text-zinc-400 hover:text-white"
+                      >
+                        <Download className="h-4 w-4" />
+                      </button>
+                      <button
+                        onClick={() => handleDelete(doc)}
+                        title="Delete"
+                        className="p-1.5 text-zinc-400 hover:text-rose-400"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}
