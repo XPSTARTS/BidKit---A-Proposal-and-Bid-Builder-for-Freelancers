@@ -89,28 +89,46 @@ class AIService:
         return int(count or 0)
 
     def get_quota_status(self, user: User) -> QuotaStatus:
-        limit = self._get_hourly_limit(user)
-        used = self._count_generations_last_hour(user.id)
-        remaining = max(0, limit - used)
+        hourly_limit = self._get_hourly_limit(user)
+        hourly_used = self._count_generations_last_hour(user.id)
+        hourly_remaining = max(0, hourly_limit - hourly_used)
 
-        # Explicit field mapping (avoids fragile substring matching on field names).
+        if hasattr(self, "_get_daily_limit"):
+            daily_limit = self._get_daily_limit(user)
+        elif user.role == "admin":
+            daily_limit = 9999
+        elif user.plan_tier == "premium":
+            daily_limit = getattr(settings, "PREMIUM_DAILY_AI_LIMIT", 100)
+        else:
+            daily_limit = getattr(settings, "FREE_DAILY_AI_LIMIT", 20)
+
+        if hasattr(self, "_count_generations_last_day"):
+            daily_used = self._count_generations_last_day(user.id)
+        else:
+            daily_used = hourly_used
+        daily_remaining = max(0, daily_limit - daily_used)
+
         payload: dict[str, Any] = {}
-        for field_name in QuotaStatus.model_fields:
+        for field_name, field_info in QuotaStatus.model_fields.items():
             if field_name == "plan_tier":
                 payload[field_name] = user.plan_tier
             elif field_name in {"hourly_limit", "limit"}:
-                payload[field_name] = limit
+                payload[field_name] = hourly_limit
             elif field_name in {"used", "used_this_hour", "hourly_used"}:
-                payload[field_name] = used
-            elif field_name in {"remaining", "remaining_this_hour"}:
-                payload[field_name] = remaining
+                payload[field_name] = hourly_used
+            elif field_name in {"remaining", "remaining_this_hour", "hourly_remaining"}:
+                payload[field_name] = hourly_remaining
+            elif field_name == "daily_limit":
+                payload[field_name] = daily_limit
+            elif field_name == "daily_used":
+                payload[field_name] = daily_used
+            elif field_name == "daily_remaining":
+                payload[field_name] = daily_remaining
             elif field_name in {"reset_after_seconds", "reset_seconds"}:
-                payload[field_name] = 60  # fallback; real reset is computed from oldest log if needed
-            else:
-                # Unknown extra field: try to fill with a sane default so validation passes.
-                default = QuotaStatus.model_fields[field_name].default
-                if default is not None:
-                    payload[field_name] = default
+                payload[field_name] = 60
+            elif not field_info.is_required():
+                payload[field_name] = field_info.default
+
         return QuotaStatus(**payload)
 
     def _enforce_and_record_quota(self, user: User, action: str, model_used: str) -> None:

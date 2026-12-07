@@ -25,6 +25,7 @@ class AIGenerateProposalRequest(BaseModel):
     template_id: int | None = None
     pricing_type: PricingType = PricingType.FIXED
     budget_hint: Decimal | None = Field(default=None, gt=0)
+    currency: str = Field(default="USD", min_length=3, max_length=10)
     visual_mode: VisualMode = "auto"
     diagram_style: DiagramStyle = "auto"
     metadata_json: dict[str, Any] = Field(default_factory=dict)
@@ -33,6 +34,7 @@ class AIGenerateProposalRequest(BaseModel):
 
 class AIGenerateProposalResponse(BaseModel):
     doc_type: str = DocumentType.PROPOSAL.value
+    currency: str = "USD"
     title: str
     scope: str
     deliverables: str
@@ -45,6 +47,7 @@ class AIGenerateProposalResponse(BaseModel):
     visual_reason: str
     suggested_items: list[AISuggestedItem]
     saved_proposal: ProposalResponse | None = None
+    model_used: str = "gemini-2.5-flash"
     quota: QuotaStatus
 
 
@@ -70,6 +73,7 @@ class AIRegenerateVisualResponse(BaseModel):
 
 class GeminiProposalSchema(BaseModel):
     title: str
+    currency: str = "USD"
     scope: str
     deliverables: str
     timeline: str
