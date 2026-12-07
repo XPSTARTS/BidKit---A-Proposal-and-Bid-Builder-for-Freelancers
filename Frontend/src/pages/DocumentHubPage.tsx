@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { api, extractApiError } from "../api/client";
 import { useAuth } from "../context/AuthContext";
+import { CURRENCY_OPTIONS, getCurrencySymbol } from "../utils/currency";
 import {
   AIGenerateProposalResponse,
   Client,
@@ -106,6 +107,7 @@ export const DocumentHubPage: React.FC = () => {
   // Proposal-specific fields
   const [clientId, setClientId] = useState<number>(0);
   const [pricingType, setPricingType] = useState<PricingType>("fixed");
+  const [currency, setCurrency] = useState<string>("USD");
   const [budgetHint, setBudgetHint] = useState("");
 
   // Assignment-specific fields
@@ -215,6 +217,7 @@ export const DocumentHubPage: React.FC = () => {
         template_id: templateId || null,
         pricing_type: pricingType,
         budget_hint: budgetHint ? Number(budgetHint) : null,
+        currency,
         visual_mode: visualMode,
         diagram_style: diagramStyle,
         metadata_json: buildMetadata(),
@@ -321,7 +324,7 @@ export const DocumentHubPage: React.FC = () => {
         <form onSubmit={handleGenerate} className="space-y-4">
           <div className="rounded-2xl bg-[#1A1A1E] border border-[#27272C] p-4">
             {selectedType === "proposal" && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-[11px] font-medium text-zinc-400">Client *</label>
@@ -361,15 +364,32 @@ export const DocumentHubPage: React.FC = () => {
 
                 <div>
                   <label className="block text-[11px] font-medium text-zinc-400 mb-1">
-                    Target Budget ($ optional)
+                    Currency
+                  </label>
+                  <select
+                    value={currency}
+                    onChange={(e) => setCurrency(e.target.value)}
+                    className="w-full rounded-lg bg-[#121215] border border-[#2A2A30] px-3 py-2 text-xs text-zinc-100 focus:border-cyan-500 focus:outline-none"
+                  >
+                    {CURRENCY_OPTIONS.map((opt) => (
+                      <option key={opt.code} value={opt.code}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                    Target Budget ({currency === "AUTO" ? "AI" : getCurrencySymbol(currency).trim()} optional)
                   </label>
                   <input
                     type="number"
-                    min="1"
-                    step="50"
+                    min="0"
+                    step="any"
                     value={budgetHint}
                     onChange={(e) => setBudgetHint(e.target.value)}
-                    placeholder="e.g. 2500"
+                    placeholder={currency === "PKR" ? "e.g. 150000" : "e.g. 2500"}
                     className="w-full rounded-lg bg-[#121215] border border-[#2A2A30] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-600 focus:border-cyan-500 focus:outline-none"
                   />
                 </div>

@@ -9,6 +9,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { api, extractApiError } from "../api/client";
+import { getCurrencySymbol } from "../utils/currency";
 import { DashboardStatsResponse, DocumentType, Proposal, ProposalStatus } from "../types/api";
 
 const TYPE_TABS: Array<{ id: "all" | DocumentType; label: string }> = [
@@ -113,7 +114,7 @@ export const ProposalsPage: React.FC = () => {
         </Link>
       </div>
 
-      {/* Compact Pipeline KPI Bar */}
+      {/* Compact Pipeline KPI Bar — amounts are shown in the reporting currency (USD) */}
       {stats && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="rounded-xl bg-[#1A1A1E] border border-[#27272C] p-4">
@@ -121,13 +122,17 @@ export const ProposalsPage: React.FC = () => {
             <div className="mt-1 text-xl font-bold text-white">{stats.total_proposals}</div>
           </div>
           <div className="rounded-xl bg-[#1A1A1E] border border-[#27272C] p-4">
-            <div className="text-[11px] text-zinc-500">Active Proposal Pipeline</div>
+            <div className="text-[11px] text-zinc-500">
+              Active Proposal Pipeline <span className="text-zinc-600">(USD)</span>
+            </div>
             <div className="mt-1 text-xl font-bold text-cyan-400">
               ${Number(stats.pipeline_value).toLocaleString()}
             </div>
           </div>
           <div className="rounded-xl bg-[#1A1A1E] border border-[#27272C] p-4">
-            <div className="text-[11px] text-zinc-500">Won Proposal Revenue</div>
+            <div className="text-[11px] text-zinc-500">
+              Won Proposal Revenue <span className="text-zinc-600">(USD)</span>
+            </div>
             <div className="mt-1 text-xl font-bold text-emerald-400">
               ${Number(stats.won_revenue).toLocaleString()}
             </div>
@@ -203,6 +208,7 @@ export const ProposalsPage: React.FC = () => {
                     doc.metadata_json?.target_role ||
                     doc.metadata_json?.organization ||
                     "Standalone A4";
+                const currencySym = getCurrencySymbol(doc.currency);
 
                 return (
                   <tr key={doc.id} className="hover:bg-[#202026] transition">
@@ -233,7 +239,9 @@ export const ProposalsPage: React.FC = () => {
                       )}
                     </td>
                     <td className="px-5 py-3.5 text-right font-semibold text-zinc-200">
-                      {doc.doc_type === "proposal" ? `$${Number(doc.total).toLocaleString()}` : "—"}
+                      {doc.doc_type === "proposal"
+                        ? `${currencySym}${Number(doc.total).toLocaleString()}`
+                        : "—"}
                     </td>
                     <td className="px-5 py-3.5 text-right space-x-2">
                       <Link

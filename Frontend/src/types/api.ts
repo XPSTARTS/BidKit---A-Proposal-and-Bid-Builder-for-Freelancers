@@ -88,6 +88,7 @@ export interface Proposal {
   visual_type: VisualType;
   diagram_code: string | null;
   pricing_type: PricingType;
+  currency: string;            // ← ADD (defaults to "USD" on backend)
   subtotal: string;
   tax_rate: string;
   discount: string;
@@ -116,6 +117,7 @@ export interface ProposalLiveTextPayload {
 
 export interface AIGenerateProposalResponse {
   doc_type: DocumentType;
+  currency: string;            // ← ADD (backend already returns this after the ai_service fix)
   title: string;
   scope: string;
   deliverables: string;

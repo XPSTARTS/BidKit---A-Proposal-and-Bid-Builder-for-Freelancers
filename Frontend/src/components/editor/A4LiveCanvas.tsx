@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Proposal, ProposalLiveTextPayload } from "../../types/api";
+import { getCurrencySymbol } from "../../utils/currency";
 import { MermaidRenderer } from "./MermaidDiagram";
 
 interface A4LiveCanvasProps {
@@ -110,6 +111,9 @@ export const A4LiveCanvas: React.FC<A4LiveCanvasProps> = ({
     day: "numeric",
     year: "numeric",
   });
+
+  // Currency symbol derived from persisted proposal.currency (falls back to "$")
+  const currencySym = getCurrencySymbol(proposal.currency);
 
   const renderDiagramSection = (caption: string) => {
     if (proposal.visual_type === "none" || !proposal.diagram_code) return null;
@@ -606,10 +610,12 @@ export const A4LiveCanvas: React.FC<A4LiveCanvasProps> = ({
                       {Number(item.quantity)}
                     </td>
                     <td className="border border-slate-200 px-3 py-2 text-right">
-                      ${Number(item.unit_price).toLocaleString()}
+                      {currencySym}
+                      {Number(item.unit_price).toLocaleString()}
                     </td>
                     <td className="border border-slate-200 px-3 py-2 text-right font-semibold">
-                      ${(Number(item.quantity) * Number(item.unit_price)).toLocaleString()}
+                      {currencySym}
+                      {(Number(item.quantity) * Number(item.unit_price)).toLocaleString()}
                     </td>
                   </tr>
                 ))}
@@ -620,12 +626,18 @@ export const A4LiveCanvas: React.FC<A4LiveCanvasProps> = ({
               <div className="w-60 space-y-1 text-xs">
                 <div className="flex justify-between text-slate-600">
                   <span>Subtotal</span>
-                  <span>${Number(proposal.subtotal).toLocaleString()}</span>
+                  <span>
+                    {currencySym}
+                    {Number(proposal.subtotal).toLocaleString()}
+                  </span>
                 </div>
                 {Number(proposal.discount) > 0 && (
                   <div className="flex justify-between text-emerald-700">
                     <span>Discount</span>
-                    <span>-${Number(proposal.discount).toLocaleString()}</span>
+                    <span>
+                      -{currencySym}
+                      {Number(proposal.discount).toLocaleString()}
+                    </span>
                   </div>
                 )}
                 {Number(proposal.tax_rate) > 0 && (
@@ -639,7 +651,10 @@ export const A4LiveCanvas: React.FC<A4LiveCanvasProps> = ({
                   style={{ color: accent }}
                 >
                   <span>Total Investment</span>
-                  <span>${Number(proposal.total).toLocaleString()}</span>
+                  <span>
+                    {currencySym}
+                    {Number(proposal.total).toLocaleString()}
+                  </span>
                 </div>
               </div>
             </div>

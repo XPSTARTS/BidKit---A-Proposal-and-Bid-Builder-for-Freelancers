@@ -24,14 +24,14 @@ from app.schemas.ai import (
     AIGenerateProposalResponse,
     AIRegenerateVisualRequest,
     AIRegenerateVisualResponse,
-    AISuggestedItem,
+    AISuggestedItem,  # noqa: F401  (kept for typing parity with callers)
     GeminiAssignmentSchema,
     GeminiCvResumeSchema,
     GeminiProposalSchema,
     GeminiReportSchema,
     GeminiVisualOnlySchema,
 )
-from app.schemas.auth import QuotaStatus
+from app.schemas.auth import QuotaStatus  # NOTE: ai.py imports from app.schemas.user — unify!
 from app.schemas.proposal import ProposalCreate, ProposalItemCreate
 from app.services.proposal_service import ProposalService
 
@@ -43,6 +43,14 @@ VALID_MERMAID_PREFIXES = (
     "gantt",
     "classDiagram",
     "stateDiagram",
+    "stateDiagram-v2",
+    "journey",
+    "mindmap",
+    "timeline",
+    "quadrantChart",
+    "pie",
+    "gitGraph",
+    "C4Context",
 )
 
 
@@ -53,6 +61,9 @@ class AIService:
         self.db = db
         self.template_repo = TemplateRepository(db)
 
+    # ------------------------------------------------------------------ #
+    # Client / quota helpers
+    # ------------------------------------------------------------------ #
     def _get_client(self) -> genai.Client:
         if not settings.GEMINI_API_KEY:
             raise AIServiceError("GEMINI_API_KEY is not configured on the server.")
@@ -67,6 +78,8 @@ class AIService:
 
     def _count_generations_last_hour(self, user_id: int) -> int:
         cutoff = datetime.now(timezone.utc) - timedelta(hours=1)
+        # NOTE: GenerationLog.created_at must be a timezone-aware DateTime column
+        # (DateTime(timezone=True)) for this comparison to be portable across backends.
         count = self.db.scalar(
             select(func.count(GenerationLog.id)).where(
                 GenerationLog.user_id == user_id,
@@ -80,18 +93,24 @@ class AIService:
         used = self._count_generations_last_hour(user.id)
         remaining = max(0, limit - used)
 
+        # Explicit field mapping (avoids fragile substring matching on field names).
         payload: dict[str, Any] = {}
         for field_name in QuotaStatus.model_fields:
             if field_name == "plan_tier":
                 payload[field_name] = user.plan_tier
-            elif "limit" in field_name:
+            elif field_name in {"hourly_limit", "limit"}:
                 payload[field_name] = limit
-            elif "used" in field_name:
+            elif field_name in {"used", "used_this_hour", "hourly_used"}:
                 payload[field_name] = used
-            elif "remain" in field_name:
+            elif field_name in {"remaining", "remaining_this_hour"}:
                 payload[field_name] = remaining
-            elif "reset" in field_name:
-                payload[field_name] = 60
+            elif field_name in {"reset_after_seconds", "reset_seconds"}:
+                payload[field_name] = 60  # fallback; real reset is computed from oldest log if needed
+            else:
+                # Unknown extra field: try to fill with a sane default so validation passes.
+                default = QuotaStatus.model_fields[field_name].default
+                if default is not None:
+                    payload[field_name] = default
         return QuotaStatus(**payload)
 
     def _enforce_and_record_quota(self, user: User, action: str, model_used: str) -> None:
@@ -117,6 +136,9 @@ class AIService:
         self.db.add(GenerationLog(**log_kwargs))
         self.db.commit()
 
+    # ------------------------------------------------------------------ #
+    # Mermaid / visual helpers
+    # ------------------------------------------------------------------ #
     @staticmethod
     def _sanitize_mermaid_code(raw_code: str | None) -> str | None:
         if not raw_code:
@@ -128,7 +150,7 @@ class AIService:
             return None
 
         lines = [line for line in cleaned.splitlines() if line.strip()]
-        if len(lines) < 2:
+        if not lines:
             return None
 
         first_line = lines[0].strip()
@@ -220,6 +242,9 @@ class AIService:
             f"- {style_guidance}"
         )
 
+    # ------------------------------------------------------------------ #
+    # Prompt builders
+    # ------------------------------------------------------------------ #
     def _build_document_prompt(self, req: AIGenerateProposalRequest) -> tuple[str, type]:
         doc_type = req.doc_type
         meta = req.metadata_json or {}
@@ -257,7 +282,9 @@ class AIService:
                 f"- Location / Contact: {meta.get('location', '')} | {meta.get('email', '')} | {meta.get('phone', '')}",
                 f"- Links: GitHub={meta.get('github_url', '')}, LinkedIn={meta.get('linkedin_url', '')}, Portfolio={meta.get('portfolio_url', '')}",
             ]
-            context_block = "\n".join(line for line in context_lines if not line.endswith(": "))
+            context_block = "\n".join(
+                line for line in context_lines if line.split(":", 1)[-1].strip()
+            )
             cv_diagram_rules = (
                 "For CVs/Resumes, keep visual_necessity_score=2, visual_type='none', and diagram_code=null "
                 "unless the user explicitly forced visual_mode='mermaid'."
@@ -287,7 +314,9 @@ class AIService:
                 f"- Organization: {meta.get('organization', '')}",
                 f"- Target Audience: {meta.get('target_audience', '')}",
             ]
-            context_block = "\n".join(line for line in context_lines if not line.endswith(": "))
+            context_block = "\n".join(
+                line for line in context_lines if line.split(":", 1)[-1].strip()
+            )
             prompt = (
                 "You are a principal technical consultant writing an executive-ready project or engineering report.\n\n"
                 f"Report Brief:\n{req.project_brief}\n\n"
@@ -324,6 +353,9 @@ class AIService:
         )
         return prompt, GeminiProposalSchema
 
+    # ------------------------------------------------------------------ #
+    # Gemini call
+    # ------------------------------------------------------------------ #
     def _call_gemini_structured(self, prompt: str, schema: type):
         client = self._get_client()
         models_to_try = [settings.GEMINI_PRIMARY_MODEL, settings.GEMINI_FALLBACK_MODEL]
@@ -345,7 +377,13 @@ class AIService:
                 if response.text:
                     data = json.loads(response.text)
                     return schema.model_validate(data), model_name
-            except Exception as exc:
+                last_error = AIServiceError(
+                    f"Empty response from model {model_name}."
+                )
+            except AIServiceError:
+                # Config/auth errors should not be masked by a fallback attempt.
+                raise
+            except Exception as exc:  # noqa: BLE001 - deliberate broad catch per model
                 last_error = exc
                 continue
 
@@ -354,6 +392,9 @@ class AIService:
             details={"reason": str(last_error) if last_error else "Empty model response"},
         )
 
+    # ------------------------------------------------------------------ #
+    # Normalization
+    # ------------------------------------------------------------------ #
     def _normalize_generated_fields(
         self,
         doc_type: DocumentType,
@@ -405,7 +446,13 @@ class AIService:
                 [],
             )
 
-        # Commercial Proposal
+        # Commercial Proposal (default). Guard against unexpected schema shape.
+        if not hasattr(parsed, "title") or not hasattr(parsed, "scope"):
+            raise AIServiceError(
+                "Gemini returned an unexpected schema for the requested document type.",
+                details={"doc_type": doc_type.value, "type": type(parsed).__name__},
+            )
+
         if getattr(parsed, "executive_hook", ""):
             merged_meta["executive_hook"] = parsed.executive_hook
         items = list(getattr(parsed, "suggested_items", []) or [])
@@ -419,6 +466,9 @@ class AIService:
             items,
         )
 
+    # ------------------------------------------------------------------ #
+    # Public API
+    # ------------------------------------------------------------------ #
     def generate_proposal(
         self,
         current_user: User,
@@ -431,7 +481,8 @@ class AIService:
         used = self._count_generations_last_hour(current_user.id)
         if used >= limit:
             raise QuotaExceededError(
-                f"Hourly AI generation limit ({limit}/hour on {current_user.plan_tier} plan) reached."
+                f"Hourly AI generation limit ({limit}/hour on {current_user.plan_tier} plan) reached.",
+                details={"plan_tier": current_user.plan_tier, "hourly_limit": limit, "used": used},
             )
 
         prompt, schema = self._build_document_prompt(req)
@@ -457,11 +508,11 @@ class AIService:
 
         saved_proposal = None
         if req.save_as_draft:
-            template = (
-                self.template_repo.get_by_id(req.template_id)
-                if req.template_id
-                else self.template_repo.list_active()[0]
-            )
+            if req.template_id:
+                template = self.template_repo.get_by_id(req.template_id)
+            else:
+                active = self.template_repo.list_active()
+                template = active[0] if active else None
             if not template:
                 raise ValidationError("No active document template is available.")
 
@@ -506,6 +557,7 @@ class AIService:
 
         return AIGenerateProposalResponse(
             doc_type=req.doc_type.value,
+            currency=req.currency,
             title=title,
             scope=scope,
             deliverables=deliverables,
@@ -518,6 +570,7 @@ class AIService:
             visual_reason=visual_reason,
             suggested_items=suggested_items,
             saved_proposal=saved_proposal,
+            model_used=model_used,
             quota=self.get_quota_status(current_user),
         )
 
@@ -530,7 +583,8 @@ class AIService:
         used = self._count_generations_last_hour(current_user.id)
         if used >= limit:
             raise QuotaExceededError(
-                f"Hourly AI generation limit ({limit}/hour on {current_user.plan_tier} plan) reached."
+                f"Hourly AI generation limit ({limit}/hour on {current_user.plan_tier} plan) reached.",
+                details={"plan_tier": current_user.plan_tier, "hourly_limit": limit, "used": used},
             )
 
         diagram_rules = self._build_diagram_instructions(req.visual_mode, req.diagram_style)

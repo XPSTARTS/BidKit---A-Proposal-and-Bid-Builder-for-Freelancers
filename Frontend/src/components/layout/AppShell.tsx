@@ -55,16 +55,16 @@ export const AppShell: React.FC = () => {
   if (!user) return null;
 
   return (
-    <div className="min-h-screen flex bg-[#141416] text-zinc-100">
+    <div className="h-screen w-full overflow-hidden flex bg-[#141416] text-zinc-100">
       {/* Collapsible Dark Left Rail */}
       <aside
         className={`${
-          collapsed ? "w-16" : "w-64"
-        } shrink-0 bg-[#111113] border-r border-[#222226] flex flex-col justify-between transition-all duration-200 select-none`}
+          collapsed ? "w-16" : "w-60 sm:w-64"
+        } h-full shrink-0 bg-[#111113] border-r border-[#222226] flex flex-col justify-between transition-all duration-200 select-none`}
       >
-        <div className="p-3 space-y-4 overflow-y-auto">
-          {/* Brand & Collapse Toggle */}
-          <div className="flex items-center justify-between px-1.5 pt-1">
+        {/* Top Fixed Header + Nav */}
+        <div className="p-3 space-y-3 shrink-0">
+          <div className="flex items-center justify-between px-1.5 pt-0.5">
             {!collapsed && (
               <Link to="/" className="flex items-center gap-2 font-bold text-white tracking-tight">
                 <span className="h-6 w-6 rounded-md bg-cyan-500/15 border border-cyan-500/40 flex items-center justify-center">
@@ -90,16 +90,14 @@ export const AppShell: React.FC = () => {
             </button>
           </div>
 
-          {/* Primary "+ New Document" Action */}
           <Link
             to="/"
-            className="flex items-center justify-center gap-2 rounded-xl bg-[#1E1E22] hover:bg-[#27272C] border border-[#2E2E34] text-white text-xs font-semibold py-2.5 px-3 transition"
+            className="flex items-center justify-center gap-2 rounded-xl bg-[#1E1E22] hover:bg-[#27272C] border border-[#2E2E34] text-white text-xs font-semibold py-2 px-3 transition"
           >
             <Plus className="h-4 w-4 text-cyan-400 shrink-0" />
             {!collapsed && <span>New document</span>}
           </Link>
 
-          {/* Workspace Navigation */}
           <nav className="space-y-1">
             <NavLink
               to="/documents"
@@ -112,7 +110,7 @@ export const AppShell: React.FC = () => {
               }
             >
               <FolderKanban className="h-4 w-4 shrink-0 text-zinc-400" />
-              {!collapsed && <span>Library &amp; Pipeline</span>}
+              {!collapsed && <span className="truncate">Library &amp; Pipeline</span>}
             </NavLink>
 
             <NavLink
@@ -126,7 +124,7 @@ export const AppShell: React.FC = () => {
               }
             >
               <Users className="h-4 w-4 shrink-0 text-zinc-400" />
-              {!collapsed && <span>Clients &amp; Contacts</span>}
+              {!collapsed && <span className="truncate">Clients &amp; Contacts</span>}
             </NavLink>
 
             {user.role === "admin" && (
@@ -141,49 +139,51 @@ export const AppShell: React.FC = () => {
                 }
               >
                 <ShieldCheck className="h-4 w-4 shrink-0" />
-                {!collapsed && <span>Owner / Admin</span>}
+                {!collapsed && <span className="truncate">Owner / Admin</span>}
               </NavLink>
             )}
           </nav>
-
-          {/* Recent Documents Chronological List */}
-          {!collapsed && (
-            <div className="pt-3 border-t border-[#1F1F23]">
-              <div className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                Recent Documents
-              </div>
-              {recentDocs.length === 0 ? (
-                <div className="px-3 text-xs text-zinc-600">No documents yet</div>
-              ) : (
-                <div className="space-y-0.5">
-                  {recentDocs.map((doc) => (
-                    <NavLink
-                      key={doc.id}
-                      to={`/documents/${doc.id}/editor`}
-                      className={({ isActive }) =>
-                        `flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs transition ${
-                          isActive
-                            ? "bg-[#222226] text-white font-medium"
-                            : "text-zinc-400 hover:text-zinc-100 hover:bg-[#1A1A1E]"
-                        }`
-                      }
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-                          DOC_DOT_COLORS[doc.doc_type] || "bg-cyan-400"
-                        }`}
-                      />
-                      <span className="truncate">{doc.title}</span>
-                    </NavLink>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
         </div>
 
-        {/* Bottom User Profile & Quota Footer */}
-        <div className="p-3 border-t border-[#1F1F23] space-y-2">
+        {/* Scrollable Middle Recent Documents List */}
+        {!collapsed ? (
+          <div className="flex-1 overflow-y-auto px-3 py-2 border-t border-[#1F1F23]">
+            <div className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              Recent Documents
+            </div>
+            {recentDocs.length === 0 ? (
+              <div className="px-3 text-xs text-zinc-600">No documents yet</div>
+            ) : (
+              <div className="space-y-0.5">
+                {recentDocs.map((doc) => (
+                  <NavLink
+                    key={doc.id}
+                    to={`/documents/${doc.id}/editor`}
+                    className={({ isActive }) =>
+                      `flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs transition ${
+                        isActive
+                          ? "bg-[#222226] text-white font-medium"
+                          : "text-zinc-400 hover:text-zinc-100 hover:bg-[#1A1A1E]"
+                      }`
+                    }
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                        DOC_DOT_COLORS[doc.doc_type] || "bg-cyan-400"
+                      }`}
+                    />
+                    <span className="truncate">{doc.title}</span>
+                  </NavLink>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="flex-1" />
+        )}
+
+        {/* Pinned Bottom User Profile & Logout Footer */}
+        <div className="p-3 border-t border-[#1F1F23] bg-[#111113] shrink-0 space-y-2">
           {!collapsed && user.plan_tier === "free" && user.role !== "admin" && (
             <button
               type="button"
@@ -191,8 +191,10 @@ export const AppShell: React.FC = () => {
               disabled={upgrading}
               className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-500/20 to-cyan-500/20 border border-amber-500/30 py-1.5 px-2.5 text-[11px] font-semibold text-amber-300 hover:border-amber-400 transition"
             >
-              <Crown className="h-3.5 w-3.5" />
-              {upgrading ? "Upgrading..." : "Upgrade to Pro (20/hr)"}
+              <Crown className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">
+                {upgrading ? "Upgrading..." : "Upgrade to Pro (20/hr)"}
+              </span>
             </button>
           )}
 
@@ -204,7 +206,7 @@ export const AppShell: React.FC = () => {
               {!collapsed && (
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-zinc-200 truncate">{user.name}</div>
-                  <div className="text-[10px] text-zinc-500 uppercase">
+                  <div className="text-[10px] text-zinc-500 uppercase truncate">
                     {user.plan_tier} &bull; {user.quota.hourly_remaining}/{user.quota.hourly_limit} AI
                   </div>
                 </div>
@@ -214,7 +216,7 @@ export const AppShell: React.FC = () => {
               type="button"
               onClick={logout}
               title="Sign out"
-              className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-[#1E1E22] transition shrink-0"
+              className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-400 hover:bg-[#1E1E22] transition shrink-0"
             >
               <LogOut className="h-4 w-4" />
             </button>
@@ -222,9 +224,9 @@ export const AppShell: React.FC = () => {
         </div>
       </aside>
 
-      {/* Main Content Area */}
-      <main className="flex-1 overflow-y-auto">
-        <div className="max-w-6xl mx-auto px-6 py-8">
+      {/* Scrollable Main Content Area */}
+      <main className="flex-1 h-full overflow-y-auto">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6">
           <Outlet />
         </div>
       </main>
