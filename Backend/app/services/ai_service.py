@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -24,16 +25,18 @@ from app.schemas.ai import (
     AIGenerateProposalResponse,
     AIRegenerateVisualRequest,
     AIRegenerateVisualResponse,
-    AISuggestedItem,  # noqa: F401  (kept for typing parity with callers)
+    AISuggestedItem,
     GeminiAssignmentSchema,
     GeminiCvResumeSchema,
     GeminiProposalSchema,
     GeminiReportSchema,
     GeminiVisualOnlySchema,
 )
-from app.schemas.auth import QuotaStatus  # NOTE: ai.py imports from app.schemas.user — unify!
+from app.schemas.auth import QuotaStatus
 from app.schemas.proposal import ProposalCreate, ProposalItemCreate
 from app.services.proposal_service import ProposalService
+
+logger = logging.getLogger(__name__)
 
 VALID_MERMAID_PREFIXES = (
     "flowchart",
@@ -65,9 +68,10 @@ class AIService:
     # Client / quota helpers
     # ------------------------------------------------------------------ #
     def _get_client(self) -> genai.Client:
-        if not settings.GEMINI_API_KEY:
+        api_key = (settings.GEMINI_API_KEY or "").strip().strip('"').strip("'")
+        if not api_key:
             raise AIServiceError("GEMINI_API_KEY is not configured on the server.")
-        return genai.Client(api_key=settings.GEMINI_API_KEY)
+        return genai.Client(api_key=api_key)
 
     def _get_hourly_limit(self, user: User) -> int:
         free_limit = int(getattr(settings, "FREE_TIER_HOURLY_LIMIT", 4))
@@ -78,8 +82,6 @@ class AIService:
 
     def _count_generations_last_hour(self, user_id: int) -> int:
         cutoff = datetime.now(timezone.utc) - timedelta(hours=1)
-        # NOTE: GenerationLog.created_at must be a timezone-aware DateTime column
-        # (DateTime(timezone=True)) for this comparison to be portable across backends.
         count = self.db.scalar(
             select(func.count(GenerationLog.id)).where(
                 GenerationLog.user_id == user_id,
@@ -219,7 +221,7 @@ class AIService:
     def _build_diagram_instructions(visual_mode: str, diagram_style: str) -> str:
         if visual_mode == "none":
             return (
-                "Set visual_necessity_score=1, visual_type='none', diagram_code=null "
+                "Set visual_necessity_score=1, visual_type='none', diagram_code='' "
                 "because diagrams are disabled."
             )
 
@@ -254,7 +256,7 @@ class AIService:
             f"Visual Blueprint Rules:\n"
             f"- Rate visual_necessity_score from 1 to 10 (1-5 = simple text/copy task where a diagram adds clutter; "
             f"6-10 = system architecture, multi-step workflow, protocol sequence, database schema, or phased roadmap).\n"
-            f"- If visual_necessity_score < 6 and visual_mode='{visual_mode}', set visual_type='none' and diagram_code=null.\n"
+            f"- If visual_necessity_score < 6 and visual_mode='{visual_mode}', set visual_type='none' and diagram_code=''.\n"
             f"- Otherwise set visual_type='mermaid' and write valid Mermaid syntax with simple alphanumeric node IDs "
             f"(e.g., N1, DB1, AUTH) and double-quoted labels so special characters never break parsing.\n"
             f"- {style_guidance}"
@@ -304,7 +306,7 @@ class AIService:
                 line for line in context_lines if line.split(":", 1)[-1].strip()
             )
             cv_diagram_rules = (
-                "For CVs/Resumes, keep visual_necessity_score=2, visual_type='none', and diagram_code=null "
+                "For CVs/Resumes, keep visual_necessity_score=2, visual_type='none', and diagram_code='' "
                 "unless the user explicitly forced visual_mode='mermaid'."
                 if req.visual_mode == "auto"
                 else diagram_rules
@@ -351,17 +353,34 @@ class AIService:
             return prompt, GeminiReportSchema
 
         # Default: Commercial Freelance Proposal
+        requested_currency = (req.currency or "USD").strip().upper()
+        if requested_currency == "AUTO":
+            currency_instruction = (
+                "Detect the currency mentioned in the project brief (e.g., PKR, INR, EUR, GBP, AED, SAR, CAD, AUD). "
+                "If none is mentioned, default to USD. Return the 3-letter ISO currency code in 'currency' and "
+                "price all 'suggested_items' in that currency."
+            )
+            budget_label = f"{req.budget_hint:,.2f}" if req.budget_hint else ""
+        else:
+            currency_instruction = (
+                f"Use {requested_currency} as the currency for all 'suggested_items' unit prices, "
+                f"budget totals, and payment 'terms'. Return 'currency': '{requested_currency}'."
+            )
+            budget_label = f"{requested_currency} {req.budget_hint:,.2f}" if req.budget_hint else ""
+
         budget_note = (
-            f"Target client budget hint: ${req.budget_hint:,.2f} ({req.pricing_type.value})."
+            f"Target client budget hint: {budget_label} ({req.pricing_type.value})."
             if req.budget_hint
             else f"Pricing model: {req.pricing_type.value}."
         )
         prompt = (
             "You are a senior freelance proposal architect. Draft a clear, persuasive, client-ready project proposal.\n\n"
             f"Project Brief:\n{req.project_brief}\n\n"
-            f"{budget_note}\n\n"
+            f"{budget_note}\n"
+            f"Currency Rule: {currency_instruction}\n\n"
             "Section Requirements:\n"
             "- title: Persuasive, outcome-focused proposal title\n"
+            "- currency: 3-letter ISO currency code (e.g., USD, PKR, INR, EUR, GBP, AED)\n"
             "- scope: Project Overview & Scope of Work\n"
             "- deliverables: Concrete Deliverables & Acceptance Criteria\n"
             "- timeline: Phased Delivery Timeline & Milestones\n"
@@ -376,7 +395,14 @@ class AIService:
     # ------------------------------------------------------------------ #
     def _call_gemini_structured(self, prompt: str, schema: type):
         client = self._get_client()
-        models_to_try = [settings.GEMINI_PRIMARY_MODEL, settings.GEMINI_FALLBACK_MODEL]
+        candidates = [
+            getattr(settings, "GEMINI_MODEL", ""),
+            "gemini-3.5-flash-lite",
+            getattr(settings, "GEMINI_PRIMARY_MODEL", ""),
+            getattr(settings, "GEMINI_FALLBACK_MODEL", ""),
+            "gemini-3.5-flash",
+        ]
+        models_to_try = list(dict.fromkeys(m.strip() for m in candidates if m and m.strip()))
         last_error: Exception | None = None
 
         for model_name in models_to_try:
@@ -395,19 +421,15 @@ class AIService:
                 if response.text:
                     data = json.loads(response.text)
                     return schema.model_validate(data), model_name
-                last_error = AIServiceError(
-                    f"Empty response from model {model_name}."
-                )
-            except AIServiceError:
-                # Config/auth errors should not be masked by a fallback attempt.
-                raise
-            except Exception as exc:  # noqa: BLE001 - deliberate broad catch per model
+            except Exception as exc:
+                logger.exception("Gemini structured call failed on model '%s'", model_name)
                 last_error = exc
                 continue
 
+        reason = str(last_error) if last_error else "Empty model response"
         raise AIServiceError(
-            "Unable to generate structured content from Gemini right now.",
-            details={"reason": str(last_error) if last_error else "Empty model response"},
+            f"Gemini generation failed: {reason[:240]}",
+            details={"reason": reason, "models_tried": models_to_try},
         )
 
     # ------------------------------------------------------------------ #
@@ -418,8 +440,10 @@ class AIService:
         doc_type: DocumentType,
         parsed: Any,
         base_metadata: dict[str, Any],
-    ) -> tuple[str, str, str, str, str, dict[str, Any], list[AISuggestedItem]]:
+        requested_currency: str = "USD",
+    ) -> tuple[str, str, str, str, str, dict[str, Any], list[AISuggestedItem], str]:
         merged_meta = dict(base_metadata or {})
+        req_curr = (requested_currency or "USD").strip().upper()
 
         if doc_type == DocumentType.ASSIGNMENT and isinstance(parsed, GeminiAssignmentSchema):
             if parsed.abstract:
@@ -434,6 +458,7 @@ class AIService:
                 parsed.conclusion_and_references,
                 merged_meta,
                 [],
+                "USD",
             )
 
         if doc_type == DocumentType.CV_RESUME and isinstance(parsed, GeminiCvResumeSchema):
@@ -449,6 +474,7 @@ class AIService:
                 parsed.education_and_certifications,
                 merged_meta,
                 [],
+                "USD",
             )
 
         if doc_type == DocumentType.REPORT and isinstance(parsed, GeminiReportSchema):
@@ -462,18 +488,36 @@ class AIService:
                 parsed.recommendations,
                 merged_meta,
                 [],
+                "USD",
             )
 
-        # Commercial Proposal (default). Guard against unexpected schema shape.
         if not hasattr(parsed, "title") or not hasattr(parsed, "scope"):
             raise AIServiceError(
                 "Gemini returned an unexpected schema for the requested document type.",
                 details={"doc_type": doc_type.value, "type": type(parsed).__name__},
             )
 
+        parsed_curr = (getattr(parsed, "currency", "") or "").strip().upper()
+        resolved_currency = (
+            parsed_curr
+            if req_curr == "AUTO" and len(parsed_curr) >= 3
+            else ("USD" if req_curr == "AUTO" else req_curr)
+        )
+        merged_meta["currency"] = resolved_currency
+
         if getattr(parsed, "executive_hook", ""):
             merged_meta["executive_hook"] = parsed.executive_hook
-        items = list(getattr(parsed, "suggested_items", []) or [])
+
+        raw_items = getattr(parsed, "suggested_items", []) or []
+        items = [
+            AISuggestedItem(
+                description=(getattr(item, "description", "") or "Project Deliverable").strip(),
+                quantity=Decimal(str(max(0.01, round(float(getattr(item, "quantity", 1)), 2)))),
+                unit_price=Decimal(str(max(0.0, round(float(getattr(item, "unit_price", 0)), 2)))),
+                milestone_date=(getattr(item, "milestone_date", None) or "").strip() or None,
+            )
+            for item in raw_items
+        ]
         return (
             parsed.title,
             parsed.scope,
@@ -482,6 +526,7 @@ class AIService:
             parsed.terms,
             merged_meta,
             items,
+            resolved_currency,
         )
 
     # ------------------------------------------------------------------ #
@@ -514,8 +559,13 @@ class AIService:
             reason=parsed.visual_reason,
         )
 
-        title, scope, deliverables, timeline, terms, merged_meta, suggested_items = (
-            self._normalize_generated_fields(req.doc_type, parsed, req.metadata_json)
+        title, scope, deliverables, timeline, terms, merged_meta, suggested_items, resolved_currency = (
+            self._normalize_generated_fields(
+                req.doc_type,
+                parsed,
+                req.metadata_json,
+                requested_currency=req.currency,
+            )
         )
 
         self._enforce_and_record_quota(
@@ -575,7 +625,7 @@ class AIService:
 
         return AIGenerateProposalResponse(
             doc_type=req.doc_type.value,
-            currency=req.currency,
+            currency=resolved_currency,
             title=title,
             scope=scope,
             deliverables=deliverables,

@@ -1,7 +1,7 @@
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.models.proposal import DocumentType, PricingType
 from app.schemas.auth import QuotaStatus
@@ -16,6 +16,13 @@ class AISuggestedItem(BaseModel):
     quantity: Decimal = Field(default=Decimal("1.00"), gt=0)
     unit_price: Decimal = Field(default=Decimal("0.00"), ge=0)
     milestone_date: str | None = None
+
+
+class GeminiSuggestedItem(BaseModel):
+    description: str
+    quantity: float = 1.0
+    unit_price: float = 0.0
+    milestone_date: str = ""
 
 
 class AIGenerateProposalRequest(BaseModel):
@@ -47,7 +54,7 @@ class AIGenerateProposalResponse(BaseModel):
     visual_reason: str
     suggested_items: list[AISuggestedItem]
     saved_proposal: ProposalResponse | None = None
-    model_used: str = "gemini-2.5-flash"
+    model_used: str = "gemini-3.5-flash"
     quota: QuotaStatus
 
 
@@ -71,7 +78,19 @@ class AIRegenerateVisualResponse(BaseModel):
     quota: QuotaStatus
 
 
-class GeminiProposalSchema(BaseModel):
+class _BaseGeminiSchema(BaseModel):
+    visual_necessity_score: int = 5
+    visual_type: str = "none"
+    diagram_code: str = ""
+    visual_reason: str = ""
+
+    @field_validator("diagram_code", "visual_reason", "visual_type", mode="before")
+    @classmethod
+    def _coerce_none_to_str(cls, value: Any) -> str:
+        return "" if value is None else str(value)
+
+
+class GeminiProposalSchema(_BaseGeminiSchema):
     title: str
     currency: str = "USD"
     scope: str
@@ -79,14 +98,10 @@ class GeminiProposalSchema(BaseModel):
     timeline: str
     terms: str
     executive_hook: str = ""
-    suggested_items: list[AISuggestedItem] = Field(default_factory=list)
-    visual_necessity_score: int = Field(default=5, ge=1, le=10)
-    visual_type: str = "none"
-    diagram_code: str | None = None
-    visual_reason: str = ""
+    suggested_items: list[GeminiSuggestedItem] = Field(default_factory=list)
 
 
-class GeminiAssignmentSchema(BaseModel):
+class GeminiAssignmentSchema(_BaseGeminiSchema):
     title: str
     abstract: str = ""
     problem_statement: str
@@ -94,13 +109,9 @@ class GeminiAssignmentSchema(BaseModel):
     implementation_and_analysis: str
     conclusion_and_references: str
     keywords: list[str] = Field(default_factory=list)
-    visual_necessity_score: int = Field(default=7, ge=1, le=10)
-    visual_type: str = "mermaid"
-    diagram_code: str | None = None
-    visual_reason: str = ""
 
 
-class GeminiCvResumeSchema(BaseModel):
+class GeminiCvResumeSchema(_BaseGeminiSchema):
     full_name_and_headline: str
     target_role: str = ""
     professional_summary: str
@@ -108,27 +119,16 @@ class GeminiCvResumeSchema(BaseModel):
     experience_and_projects: str
     education_and_certifications: str
     core_competencies: list[str] = Field(default_factory=list)
-    visual_necessity_score: int = Field(default=2, ge=1, le=10)
-    visual_type: str = "none"
-    diagram_code: str | None = None
-    visual_reason: str = ""
 
 
-class GeminiReportSchema(BaseModel):
+class GeminiReportSchema(_BaseGeminiSchema):
     title: str
     executive_summary: str
     objectives_and_findings: str
     architecture_and_analysis: str
     recommendations: str
     key_takeaways: list[str] = Field(default_factory=list)
-    visual_necessity_score: int = Field(default=7, ge=1, le=10)
-    visual_type: str = "mermaid"
-    diagram_code: str | None = None
-    visual_reason: str = ""
 
 
-class GeminiVisualOnlySchema(BaseModel):
-    visual_necessity_score: int = Field(default=8, ge=1, le=10)
-    visual_type: str = "mermaid"
-    diagram_code: str | None = None
-    visual_reason: str = ""
+class GeminiVisualOnlySchema(_BaseGeminiSchema):
+    pass
