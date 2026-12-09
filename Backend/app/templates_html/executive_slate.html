@@ -3,7 +3,7 @@
   .header-bar { border-top: 6px solid var(--accent); padding-top: 14px; display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid #cbd5e1; padding-bottom: 14px; }
   .doc-label { font-size: 8.5pt; font-weight: 700; letter-spacing: 0.14em; color: var(--accent); text-transform: uppercase; }
   h1 { font-size: 20pt; color: #0f172a; margin-top: 4px; }
-  .meta-box { text-align: right; font-size: 9pt; color: #475569; }
+  .meta-box { text-align: right; font-size: 9pt; color: #475569; line-height: 1.5; }
 {% endblock %}
 {% block header %}
   <div class="header-bar">
@@ -15,7 +15,6 @@
       <div><strong>Client:</strong> {{ client.name }}</div>
       {% if client.company %}<div><strong>Company:</strong> {{ client.company }}</div>{% endif %}
       <div><strong>Date:</strong> {{ generated_date }}</div>
-      <div><strong>Status:</strong> {{ proposal.status }}</div>
     </div>
   </div>
 {% endblock %}

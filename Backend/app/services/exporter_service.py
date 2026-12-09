@@ -1,6 +1,7 @@
 import html
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -29,33 +30,175 @@ class ExportedFile:
     media_type: str = "application/pdf"
 
 
+def _format_inline_markdown(text: str) -> str:
+    """Formats inline **bold**, *italic*, and `code` on already-escaped HTML text."""
+    text = re.sub(
+        r"`([^`]+?)`",
+        r'<code style="background:#f1f5f9;border:1px solid #e2e8f0;padding:1px 4px;border-radius:3px;font-family:\'DejaVu Sans Mono\',monospace;font-size:8.5pt;color:#0f172a;">\1</code>',
+        text,
+    )
+    text = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", text)
+    text = re.sub(r"(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)", r"<em>\1</em>", text)
+    return text
+
+
+def _render_markdown_table(table_lines: list[str]) -> str:
+    """Converts a pipe-delimited Markdown table into a clean styled HTML table."""
+    rows: list[list[str]] = []
+    for raw in table_lines:
+        stripped = raw.strip().strip("|")
+        cells = [c.strip() for c in stripped.split("|")]
+        if all(re.fullmatch(r":?-{2,}:?", c.replace(" ", "")) for c in cells if c):
+            continue
+        rows.append(cells)
+
+    if not rows:
+        return ""
+
+    header = rows[0]
+    body = rows[1:]
+    parts = [
+        '<table style="width:100%;border-collapse:collapse;margin:10px 0 14px 0;font-size:9pt;">',
+        "<thead><tr>",
+    ]
+    for col in header:
+        parts.append(
+            '<th style="background:#0f172a;color:#ffffff;text-align:left;padding:6px 9px;'
+            'border:1px solid #cbd5e1;font-weight:600;">'
+            f"{_format_inline_markdown(col)}</th>"
+        )
+    parts.append("</tr></thead><tbody>")
+
+    for idx, row in enumerate(body):
+        bg = "#f8fafc" if idx % 2 == 1 else "#ffffff"
+        parts.append(f'<tr style="background:{bg};">')
+        for cell in row:
+            parts.append(
+                '<td style="padding:6px 9px;border:1px solid #cbd5e1;color:#1e293b;vertical-align:top;">'
+                f"{_format_inline_markdown(cell)}</td>"
+            )
+        parts.append("</tr>")
+
+    parts.append("</tbody></table>")
+    return "".join(parts)
+
+
 def _rich_text_filter(value: str | None) -> str:
-    """Converts markdown-style bullets and **bold** spans into clean print-safe HTML."""
+    """Converts Markdown headings, tables, lists, code blocks, and emphasis into print-safe HTML."""
     if not value:
         return ""
-    escaped = html.escape(value)
-    escaped = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escaped)
 
+    escaped = html.escape(value)
     lines = escaped.splitlines()
     out: list[str] = []
-    in_list = False
+    list_mode: str | None = None  # "ul" or "ol"
+    in_code_block = False
+    code_lines: list[str] = []
+    table_buffer: list[str] = []
+
+    def close_list() -> None:
+        nonlocal list_mode
+        if list_mode:
+            out.append(f"</{list_mode}>")
+            list_mode = None
+
+    def flush_table() -> None:
+        nonlocal table_buffer
+        if table_buffer:
+            out.append(_render_markdown_table(table_buffer))
+            table_buffer = []
 
     for raw_line in lines:
         line = raw_line.strip()
-        if line.startswith(("- ", "* ", "• ")):
-            if not in_list:
-                out.append("<ul>")
-                in_list = True
-            out.append(f"<li>{line[2:].strip()}</li>")
-        else:
-            if in_list:
-                out.append("</ul>")
-                in_list = False
-            if line:
-                out.append(f"<p>{line}</p>")
 
-    if in_list:
-        out.append("</ul>")
+        # Fenced code blocks (``` ... ```)
+        if line.startswith("```"):
+            close_list()
+            flush_table()
+            if not in_code_block:
+                in_code_block = True
+                code_lines = []
+            else:
+                in_code_block = False
+                code_text = "\n".join(code_lines)
+                out.append(
+                    '<pre style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:4px;'
+                    'padding:8px 10px;font-family:\'DejaVu Sans Mono\',monospace;font-size:8.2pt;'
+                    'line-height:1.4;white-space:pre-wrap;margin:8px 0 12px 0;color:#0f172a;">'
+                    f"{code_text}</pre>"
+                )
+            continue
+
+        if in_code_block:
+            code_lines.append(raw_line)
+            continue
+
+        # Markdown pipe tables
+        if line.startswith("|") and line.endswith("|") and line.count("|") >= 2:
+            close_list()
+            table_buffer.append(line)
+            continue
+        elif table_buffer:
+            flush_table()
+
+        if not line:
+            close_list()
+            continue
+
+        # Subheadings (### and ##)
+        if line.startswith("### "):
+            close_list()
+            heading = _format_inline_markdown(line[4:].strip())
+            out.append(
+                f'<h4 style="font-size:10.2pt;font-weight:700;color:#0f172a;margin:11px 0 4px 0;'
+                f'page-break-after:avoid;">{heading}</h4>'
+            )
+            continue
+
+        if line.startswith("## "):
+            close_list()
+            heading = _format_inline_markdown(line[3:].strip())
+            out.append(
+                f'<h3 style="font-size:11pt;font-weight:700;color:#1e293b;margin:13px 0 5px 0;'
+                f'page-break-after:avoid;">{heading}</h3>'
+            )
+            continue
+
+        # Unordered bullet list
+        if line.startswith(("- ", "* ", "• ")):
+            if list_mode != "ul":
+                close_list()
+                out.append('<ul style="margin:4px 0 10px 18px;padding:0;">')
+                list_mode = "ul"
+            out.append(
+                f'<li style="margin-bottom:4px;">{_format_inline_markdown(line[2:].strip())}</li>'
+            )
+            continue
+
+        # Ordered numbered list
+        ol_match = re.match(r"^(\d+)[.)]\s+(.+)$", line)
+        if ol_match:
+            if list_mode != "ol":
+                close_list()
+                out.append('<ol style="margin:4px 0 10px 20px;padding:0;">')
+                list_mode = "ol"
+            out.append(
+                f'<li style="margin-bottom:4px;">{_format_inline_markdown(ol_match.group(2).strip())}</li>'
+            )
+            continue
+
+        close_list()
+        out.append(f'<p style="margin:0 0 8px 0;">{_format_inline_markdown(line)}</p>')
+
+    close_list()
+    flush_table()
+    if in_code_block and code_lines:
+        out.append(
+            '<pre style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:4px;'
+            'padding:8px 10px;font-family:\'DejaVu Sans Mono\',monospace;font-size:8.2pt;'
+            'white-space:pre-wrap;margin:8px 0 12px 0;">'
+            f"{chr(10).join(code_lines)}</pre>"
+        )
 
     return "\n".join(out)
 
@@ -73,9 +216,10 @@ class PdfExporter:
 
     @staticmethod
     def _sanitize_svg(raw_svg: str | None) -> str | None:
-        """Strips active scripts/event handlers while preserving Mermaid vector SVG markup."""
+        """Sanitizes Mermaid SVG, preserves crisp viewBox scaling, and ensures WeasyPrint text visibility."""
         if not raw_svg or "<svg" not in raw_svg.lower():
             return None
+
         cleaned = re.sub(
             r"<script\b[^>]*>.*?</script>", "", raw_svg, flags=re.IGNORECASE | re.DOTALL
         )
@@ -83,6 +227,77 @@ class PdfExporter:
             r"\son\w+\s*=\s*(['\"]).*?\1", "", cleaned, flags=re.IGNORECASE | re.DOTALL
         )
         cleaned = re.sub(r"javascript:", "", cleaned, flags=re.IGNORECASE)
+
+        # Convert any <foreignObject> HTML labels into native SVG <text> so WeasyPrint never drops text
+        def _foreign_to_svg_text(match: re.Match[str]) -> str:
+            attrs = match.group(1)
+            inner = match.group(2)
+            w_m = re.search(r'\bwidth="([\d.]+)"', attrs)
+            h_m = re.search(r'\bheight="([\d.]+)"', attrs)
+            cx = float(w_m.group(1)) / 2 if w_m else 0.0
+            cy = float(h_m.group(1)) / 2 if h_m else 12.0
+            plain = re.sub(r"<br\s*/?>", " ", inner, flags=re.IGNORECASE)
+            plain = re.sub(r"<[^>]+>", "", plain).strip()
+            if not plain:
+                return ""
+            return (
+                f'<text x="{cx:.1f}" y="{cy:.1f}" text-anchor="middle" '
+                f'dominant-baseline="middle" fill="#0f172a" font-size="12" '
+                f'font-family="DejaVu Sans, Arial, sans-serif">{html.escape(plain)}</text>'
+            )
+
+        cleaned = re.sub(
+            r"<foreignObject\b([^>]*)>([\s\S]*?)</foreignObject>",
+            _foreign_to_svg_text,
+            cleaned,
+            flags=re.IGNORECASE,
+        )
+
+        # Compute exact proportional pixel bounds from viewBox so tall diagrams never clip off A4
+        max_w, max_h = 590.0, 460.0
+        target_w, target_h = 560.0, 380.0
+        vb_match = re.search(
+            r'viewBox\s*=\s*"[\d.-]+\s+[\d.-]+\s+([\d.]+)\s+([\d.]+)"',
+            cleaned,
+            flags=re.IGNORECASE,
+        )
+        if vb_match:
+            vb_w = max(1.0, float(vb_match.group(1)))
+            vb_h = max(1.0, float(vb_match.group(2)))
+            scale = min(max_w / vb_w, max_h / vb_h, 1.0)
+            target_w = round(vb_w * scale, 1)
+            target_h = round(vb_h * scale, 1)
+
+        def _rewrite_root_svg(match: re.Match[str]) -> str:
+            attrs = match.group(1)
+            attrs = re.sub(
+                r'\s(?:width|height|style)\s*=\s*"[^"]*"', "", attrs, flags=re.IGNORECASE
+            )
+            return (
+                f'<svg{attrs} width="{target_w}px" height="{target_h}px" '
+                f'style="display:block;margin:0 auto;max-width:100%;height:auto;">'
+            )
+
+        cleaned = re.sub(
+            r"<svg\b([^>]*)>", _rewrite_root_svg, cleaned, count=1, flags=re.IGNORECASE
+        )
+
+        # Override CSS variables with explicit print-safe hex colors so WeasyPrint never uses magenta
+        print_style = (
+            "<style>"
+            "text, tspan, .nodeLabel, .edgeLabel, .cluster-label { "
+            "fill: #0f172a !important; color: #0f172a !important; "
+            "font-family: 'DejaVu Sans', Arial, sans-serif !important; }"
+            ".node rect, .node polygon, .node circle, .node path { stroke: #334155 !important; stroke-width: 1.4px !important; }"
+            ".cluster rect { fill: #f8fafc !important; stroke: #94a3b8 !important; stroke-width: 1.2px !important; }"
+            ".edgePath .path, .flowchart-link { stroke: #475569 !important; stroke-width: 1.4px !important; }"
+            ".marker { fill: #475569 !important; stroke: #475569 !important; }"
+            ".edgeLabel rect { fill: #ffffff !important; opacity: 0.92 !important; }"
+            "</style>"
+        )
+        cleaned = re.sub(
+            r"(<svg\b[^>]*>)", rf"\1{print_style}", cleaned, count=1, flags=re.IGNORECASE
+        )
         return cleaned.strip()
 
     @staticmethod
@@ -120,9 +335,8 @@ class PdfExporter:
         safe_svg = self._sanitize_svg(rendered_svg)
         doc_type = proposal.doc_type or DocumentType.PROPOSAL.value
         accent = proposal.accent_color or "#0F172A"
-        created_date = (
-            proposal.created_at.strftime("%B %d, %Y") if proposal.created_at else "Draft"
-        )
+        dt = proposal.created_at or datetime.now(timezone.utc)
+        created_date = dt.strftime("%B %d, %Y")
 
         subtotal = Decimal(proposal.subtotal or 0)
         discount = Decimal(proposal.discount or 0)
@@ -145,6 +359,7 @@ class PdfExporter:
             accent=accent,
             accent_color=accent,
             created_date=created_date,
+            generated_date=created_date,
             today=created_date,
             subtotal=subtotal,
             discount=discount,
@@ -154,11 +369,20 @@ class PdfExporter:
             rendered_svg=safe_svg,
         )
 
+        # Never leak internal pipeline status (draft / lost / sent) into client-facing proposal PDFs
+        if doc_type == DocumentType.PROPOSAL.value:
+            html_out = re.sub(
+                r"<div[^>]*>\s*<strong>\s*Status:\s*</strong>.*?</div>",
+                "",
+                html_out,
+                flags=re.IGNORECASE | re.DOTALL,
+            )
+
         # Upgrade <pre> diagram blocks in v1 proposal templates when a vector SVG is supplied
         if safe_svg and doc_type == DocumentType.PROPOSAL.value and "<svg" not in html_out:
             html_out = re.sub(
                 r"<pre[^>]*>.*?</pre>",
-                f'<div class="svg-wrapper" style="max-width:100%;overflow:hidden;">{safe_svg}</div>',
+                f'<div class="svg-wrapper" style="max-width:100%;overflow:hidden;text-align:center;">{safe_svg}</div>',
                 html_out,
                 count=1,
                 flags=re.IGNORECASE | re.DOTALL,
