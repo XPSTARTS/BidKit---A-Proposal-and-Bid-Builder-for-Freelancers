@@ -27,6 +27,8 @@ class GeminiSuggestedItem(BaseModel):
 
 class AIGenerateProposalRequest(BaseModel):
     doc_type: DocumentType = DocumentType.PROPOSAL
+    reference_text: str | None = Field(default=None, max_length=16000)
+    reference_filename: str | None = Field(default=None, max_length=255)
     project_brief: str = Field(..., min_length=10, max_length=6000)
     client_id: int | None = None
     template_id: int | None = None
