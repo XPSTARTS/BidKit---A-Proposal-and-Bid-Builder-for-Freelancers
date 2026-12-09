@@ -306,6 +306,18 @@ class PdfExporter:
         return (slug[:60] or "bidkit_document").lower()
 
     def _resolve_template_name(self, proposal: Proposal, doc_type: str) -> str:
+        meta = proposal.metadata_json or {}
+        if doc_type == DocumentType.ASSIGNMENT.value:
+            tpl_name = (proposal.template.name if proposal.template else "").lower()
+            tpl_layout = (proposal.template.layout_file if proposal.template else "").lower()
+            if (
+                meta.get("assignment_template") == "qoumi"
+                or "qoumi" in tpl_name
+                or "qoumi" in tpl_layout
+            ):
+                return "assignment_qoumi.html"
+            return "assignment_academic.html"
+
         if doc_type in DOC_TYPE_TEMPLATE_MAP:
             return DOC_TYPE_TEMPLATE_MAP[doc_type]
 
@@ -325,7 +337,7 @@ class PdfExporter:
                     return html_files[0]
 
         raise ExportError("No A4 HTML template files found on the server.")
-
+    
     def build_html(
         self,
         proposal: Proposal,

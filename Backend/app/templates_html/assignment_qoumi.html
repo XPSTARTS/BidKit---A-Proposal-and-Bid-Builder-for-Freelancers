@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>{{ proposal.title }}</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 14mm 14mm 14mm 14mm;
+      @bottom-right {
+        content: counter(page);
+        font-family: "Consolas", "DejaVu Sans Mono", monospace;
+        font-size: 9pt;
+        color: #475569;
+      }
+    }
+    @page :first {
+      margin: 8mm 8mm 8mm 8mm;
+      @bottom-right {
+        content: "1";
+        font-family: "Consolas", "DejaVu Sans Mono", monospace;
+        font-size: 9pt;
+        color: #475569;
+      }
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font-family: "Consolas", "DejaVu Sans Mono", monospace;
+      background-color: #ffffff;
+      color: #0f172a;
+      font-size: 10pt;
+      line-height: 1.5;
+      margin: 0;
+    }
+
+    /* ================= COVER SHEET (PAGE 1) ================= */
+    .qoumi-cover-outer {
+      position: relative;
+      width: 100%;
+      min-height: 276mm;
+      background-color: #ffffff;
+      border: 2px solid #334155;
+      padding: 4px;
+      overflow: hidden;
+    }
+    .qoumi-cover-inner {
+      position: relative;
+      width: 100%;
+      min-height: 272mm;
+      border: 1px solid #64748b;
+      padding: 26px 34px 24px 128px;
+      overflow: hidden;
+    }
+
+    /* Left Sweeping Wave Artwork */
+    .wave-left {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 155px;
+      height: 100%;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    /* Top-Right Diagonal Accent Lines */
+    .lines-top-right {
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 190px;
+      height: 135px;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .cover-content {
+      position: relative;
+      z-index: 2;
+    }
+
+    /* Permanent HTML/CSS Geometric Emblem */
+    .emblem-wrap {
+      text-align: center;
+      margin-bottom: 14px;
+    }
+    .qoumi-emblem {
+      display: inline-block;
+      width: 78px;
+      height: 78px;
+      border-radius: 50%;
+      border: 3px solid #0284c7;
+      background: linear-gradient(145deg, #f0f9ff 0%, #e0f2fe 55%, #ede9fe 100%);
+      padding: 6px;
+      position: relative;
+    }
+    .qoumi-emblem-ring {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      border: 2px solid #312e81;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background-color: #ffffff;
+    }
+    .qoumi-emblem-core {
+      width: 34px;
+      height: 34px;
+      border: 2.5px solid #0284c7;
+      transform: rotate(45deg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #0284c7 0%, #6d28d9 100%);
+    }
+    .qoumi-emblem-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background-color: #ffffff;
+      border: 2px solid #38bdf8;
+    }
+
+    .uni-header {
+      text-align: center;
+      margin-bottom: 20px;
+    }
+    .uni-name {
+      font-size: 16pt;
+      font-weight: bold;
+      color: #0f172a;
+      margin: 0 0 4px 0;
+    }
+    .dept-name {
+      font-size: 12pt;
+      font-weight: bold;
+      color: #1e293b;
+      margin: 0;
+    }
+
+    .subject-block {
+      margin: 14px 0 18px 0;
+    }
+    .subject-title {
+      font-size: 11.5pt;
+      font-weight: bold;
+      color: #0f172a;
+      margin: 0 0 10px 0;
+    }
+    .meta-line {
+      font-size: 10.5pt;
+      color: #0f172a;
+      margin: 5px 0;
+    }
+
+    .cyan-rule {
+      height: 4px;
+      background-color: #29b6f6;
+      border: none;
+      margin: 12px 0;
+      width: 92%;
+    }
+
+    /* Rubric Marks Table */
+    .rubric-table {
+      width: 94%;
+      border-collapse: collapse;
+      margin: 16px 0 18px 0;
+      font-size: 9pt;
+      text-align: center;
+    }
+    .rubric-table th,
+    .rubric-table td {
+      border: 1.4px solid #0f172a;
+      padding: 5px 6px;
+      color: #0f172a;
+    }
+    .rubric-table th {
+      font-weight: bold;
+      background-color: #f8fafc;
+    }
+    .rubric-table td {
+      height: 23px;
+    }
+
+    /* Comments & Signature Box */
+    .comments-box {
+      width: 94%;
+      height: 92px;
+      border: 1.5px solid #0f172a;
+      background-color: #ffffff;
+      padding: 8px 12px;
+      position: relative;
+      margin-top: 10px;
+    }
+    .comments-label {
+      font-weight: bold;
+      font-size: 10pt;
+      color: #0f172a;
+    }
+    .signature-label {
+      position: absolute;
+      right: 16px;
+      bottom: 10px;
+      font-weight: bold;
+      font-size: 10pt;
+      color: #0f172a;
+    }
+
+    /* ================= CONTENT PAGES (PAGE 2+) ================= */
+    .qoumi-body-page {
+      page-break-before: always;
+      padding-top: 4px;
+    }
+    .body-doc-header {
+      border-bottom: 3px solid #29b6f6;
+      padding-bottom: 8px;
+      margin-bottom: 14px;
+    }
+    .body-doc-title {
+      font-size: 15pt;
+      font-weight: bold;
+      color: #0f172a;
+      margin: 0;
+    }
+    .abstract-box {
+      background-color: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-left: 4px solid #29b6f6;
+      padding: 10px 12px;
+      margin-bottom: 14px;
+      font-size: 9.5pt;
+    }
+    h2.qoumi-section {
+      font-size: 11.5pt;
+      font-weight: bold;
+      color: #0284c7;
+      border-bottom: 1.5px solid #bae6fd;
+      padding-bottom: 3px;
+      margin: 16px 0 8px 0;
+      page-break-after: avoid;
+    }
+    .section-body p {
+      margin: 0 0 8px 0;
+    }
+    .section-body ul,
+    .section-body ol {
+      margin: 4px 0 10px 20px;
+      padding: 0;
+    }
+    .section-body li {
+      margin-bottom: 4px;
+    }
+  </style>
+</head>
+<body>
+  <!-- PAGE 1: QOUMI COVER & RUBRIC SHEET -->
+  <div class="qoumi-cover-outer">
+    <div class="qoumi-cover-inner">
+      <!-- Left Blue-to-Purple Vector Wave Lines -->
+      <svg class="wave-left" viewBox="0 0 160 800" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="qoumiWaveGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#0284c7" />
+            <stop offset="52%" stop-color="#3b82f6" />
+            <stop offset="100%" stop-color="#9333ea" />
+          </linearGradient>
+        </defs>
+        {% for i in range(18) %}
+          <path
+            d="M {{ -15 + i * 4 }} 0 C {{ 145 - i * 3 }} 180, {{ -25 + i * 4 }} 380, {{ 115 - i * 2 }} 560 C {{ 155 - i * 3 }} 680, {{ 35 + i * 3 }} 750, {{ 10 + i * 3 }} 800"
+            fill="none"
+            stroke="url(#qoumiWaveGrad)"
+            stroke-width="1.35"
+            stroke-opacity="0.72"
+          />
+        {% endfor %}
+      </svg>
+
+      <!-- Top-Right Diagonal Accent Lines -->
+      <svg class="lines-top-right" viewBox="0 0 200 140" preserveAspectRatio="none">
+        {% for i in range(14) %}
+          <line
+            x1="{{ 25 + i * 12 }}"
+            y1="0"
+            x2="200"
+            y2="{{ 125 - i * 8 }}"
+            stroke="#0284c7"
+            stroke-width="1.4"
+            stroke-opacity="0.68"
+          />
+        {% endfor %}
+      </svg>
+
+      <div class="cover-content">
+        <!-- Permanent Geometric Crest Emblem -->
+        <div class="emblem-wrap">
+          <div class="qoumi-emblem">
+            <div class="qoumi-emblem-ring">
+              <div class="qoumi-emblem-core">
+                <div class="qoumi-emblem-dot"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Optional University & Department Header -->
+        {% if meta.get('university_name') or meta.get('department') %}
+        <div class="uni-header">
+          {% if meta.get('university_name') %}
+            <div class="uni-name">{{ meta.get('university_name') }}</div>
+          {% endif %}
+          {% if meta.get('department') %}
+            <div class="dept-name">{{ meta.get('department') }}</div>
+          {% endif %}
+        </div>
+        {% endif %}
+
+        <!-- Subject / Course & Instructor -->
+        <div class="subject-block">
+          <div class="subject-title">
+            {% if meta.get('course_code') %}{{ meta.get('course_code') }}: {% endif %}
+            {{ meta.get('course_title') or proposal.title }}
+            {% if meta.get('semester') %} ({{ meta.get('semester') }}){% endif %}
+          </div>
+          <div class="meta-line">
+            <strong>Instructor:</strong> {{ meta.get('instructor_name') or 'Course Instructor' }}
+          </div>
+        </div>
+
+        <hr class="cyan-rule" />
+
+        <!-- Student & Enrollment Details -->
+        <div class="meta-line">
+          <strong>Student:</strong>
+          {{ meta.get('student_name') or user.name }}{% if meta.get('partner_name') %}, {{ meta.get('partner_name') }}{% endif %}
+        </div>
+        <div class="meta-line">
+          <strong>Enrollment:</strong>
+          {{ meta.get('enrollment_id') or '—' }}{% if meta.get('partner_id') %}, {{ meta.get('partner_id') }}{% endif %}
+        </div>
+
+        <hr class="cyan-rule" />
+
+        <!-- Deliverable / Lab Title & Submission Date -->
+        <div class="meta-line">
+          <strong>{{ meta.get('deliverable_label') or 'Assignment / Lab' }}:</strong> {{ proposal.title }}
+        </div>
+        <div class="meta-line">
+          <strong>Date:</strong> {{ meta.get('submission_date') or created_date }}
+        </div>
+
+        <hr class="cyan-rule" />
+
+        <!-- Evaluation Marks Table -->
+        <table class="rubric-table">
+          <thead>
+            <tr>
+              <th rowspan="2" style="width:14%;">Task<br />No:</th>
+              <th colspan="2" style="width:34%;">Task Wise Marks</th>
+              <th colspan="2" style="width:34%;">Documentation<br />Marks</th>
+              <th rowspan="2" style="width:18%;">Total<br />Marks<br />(25)</th>
+            </tr>
+            <tr>
+              <th>Assigned</th>
+              <th>Obtained</th>
+              <th>Assigned</th>
+              <th>Obtained</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1</td>
+              <td>5</td>
+              <td></td>
+              <td rowspan="5"></td>
+              <td rowspan="5"></td>
+              <td rowspan="5"></td>
+            </tr>
+            <tr>
+              <td>2</td>
+              <td>5</td>
+              <td></td>
+            </tr>
+            <tr>
+              <td>3</td>
+              <td>5</td>
+              <td></td>
+            </tr>
+            <tr>
+              <td>4</td>
+              <td>5</td>
+              <td></td>
+            </tr>
+            <tr>
+              <td>5</td>
+              <td>5</td>
+              <td></td>
+            </tr>
+          </tbody>
+        </table>
+
+        <!-- Comments & Signature Box -->
+        <div class="comments-box">
+          <div class="comments-label">Comments:</div>
+          <div class="signature-label">Signature</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PAGE 2+: GENERATED ASSIGNMENT BODY -->
+  <div class="qoumi-body-page">
+    <div class="body-doc-header">
+      <h1 class="body-doc-title">{{ proposal.title }}</h1>
+    </div>
+
+    {% if meta.get('abstract') %}
+    <div class="abstract-box">
+      <strong>Abstract:</strong> {{ meta.get('abstract') }}
+      {% if meta.get('keywords') %}
+        <div style="margin-top:6px;font-size:8.5pt;color:#475569;">
+          <strong>Keywords:</strong> {{ meta.get('keywords') | join(', ') }}
+        </div>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <h2 class="qoumi-section">1. Problem Statement &amp; Objectives</h2>
+    <div class="section-body">{{ proposal.scope | rich_text | safe }}</div>
+
+    <h2 class="qoumi-section">2. Methodology &amp; System Design</h2>
+    <div class="section-body">{{ proposal.deliverables | rich_text | safe }}</div>
+
+    {% include "_diagram_partial.html" %}
+
+    <h2 class="qoumi-section">3. Implementation &amp; Results Analysis</h2>
+    <div class="section-body">{{ proposal.timeline | rich_text | safe }}</div>
+
+    <h2 class="qoumi-section">4. Conclusion &amp; References</h2>
+    <div class="section-body">{{ proposal.terms | rich_text | safe }}</div>
+  </div>
+</body>
+</html>
