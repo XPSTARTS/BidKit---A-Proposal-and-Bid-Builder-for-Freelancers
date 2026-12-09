@@ -1,12 +1,14 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, Form, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.models.proposal import DocumentType
 from app.models.user import User
 from app.schemas.ai import (
     AIGenerateProposalRequest,
     AIGenerateProposalResponse,
+    AIParseReferenceResponse,
     AIRegenerateVisualRequest,
     AIRegenerateVisualResponse,
 )
@@ -22,6 +24,21 @@ def get_my_ai_quota(
     db: Session = Depends(get_db),
 ) -> QuotaStatus:
     return AIService(db).get_quota_status(current_user)
+
+
+@router.post("/parse-reference", response_model=AIParseReferenceResponse)
+async def parse_reference_file(
+    file: UploadFile = File(...),
+    doc_type: DocumentType = Form(DocumentType.PROPOSAL),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AIParseReferenceResponse:
+    file_bytes = await file.read()
+    return AIService(db).parse_reference_document(
+        file_bytes=file_bytes,
+        filename=file.filename or "reference.txt",
+        doc_type=doc_type,
+    )
 
 
 @router.post("/generate-proposal", response_model=AIGenerateProposalResponse)

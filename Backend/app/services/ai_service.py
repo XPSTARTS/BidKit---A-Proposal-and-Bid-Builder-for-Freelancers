@@ -23,15 +23,18 @@ from app.repositories.template_repository import TemplateRepository
 from app.schemas.ai import (
     AIGenerateProposalRequest,
     AIGenerateProposalResponse,
+    AIParseReferenceResponse,
     AIRegenerateVisualRequest,
     AIRegenerateVisualResponse,
     AISuggestedItem,
     GeminiAssignmentSchema,
+    GeminiCvProfileExtractSchema,
     GeminiCvResumeSchema,
     GeminiProposalSchema,
     GeminiReportSchema,
     GeminiVisualOnlySchema,
 )
+from app.services.document_parser import extract_reference_text
 from app.schemas.auth import QuotaStatus
 from app.schemas.proposal import ProposalCreate, ProposalItemCreate
 from app.services.proposal_service import ProposalService
@@ -72,6 +75,64 @@ class AIService:
         if not api_key:
             raise AIServiceError("GEMINI_API_KEY is not configured on the server.")
         return genai.Client(api_key=api_key)
+
+    @staticmethod
+    def _format_reference_block(req: AIGenerateProposalRequest) -> str:
+        ref = (req.reference_text or "").strip()
+        if not ref:
+            return ""
+        label_map = {
+            DocumentType.CV_RESUME: (
+                "Existing Candidate Resume / Profile Document "
+                "(preserve accurate roles, dates, degrees, and metrics unless the user asks to revise them):"
+            ),
+            DocumentType.ASSIGNMENT: (
+                "Uploaded Lab Manual / Assignment Specification / Reference Notes "
+                "(follow all tasks, rubric items, and constraints described below):"
+            ),
+            DocumentType.REPORT: (
+                "Uploaded Technical Logs / Benchmarks / Reference Report "
+                "(ground all architecture details, metrics, and findings in this source):"
+            ),
+            DocumentType.PROPOSAL: (
+                "Uploaded Job Description / Client RFP Document "
+                "(align scope, deliverables, timeline, and pricing line items to these requirements):"
+            ),
+        }
+        header = label_map.get(req.doc_type, "Uploaded Reference Document:")
+        fname = f" [{req.reference_filename}]" if req.reference_filename else ""
+        return f"\n\n{header}{fname}\n\"\"\"\n{ref}\n\"\"\"\n"
+
+    def parse_reference_document(
+        self,
+        file_bytes: bytes,
+        filename: str,
+        doc_type: DocumentType,
+    ) -> AIParseReferenceResponse:
+        extracted_text = extract_reference_text(file_bytes, filename)
+        cv_profile: GeminiCvProfileExtractSchema | None = None
+
+        if doc_type == DocumentType.CV_RESUME:
+            prompt = (
+                "Extract structured candidate contact and profile details from this existing CV/Resume text. "
+                "Leave any missing field as an empty string.\n\n"
+                f"{extracted_text[:8000]}"
+            )
+            try:
+                cv_profile, _ = self._call_gemini_structured(
+                    prompt, GeminiCvProfileExtractSchema
+                )
+            except Exception:
+                logger.warning("CV profile auto-fill extraction fell back to raw text only.")
+                cv_profile = None
+
+        return AIParseReferenceResponse(
+            filename=filename,
+            doc_type=doc_type.value,
+            char_count=len(extracted_text),
+            extracted_text=extracted_text,
+            cv_profile=cv_profile,
+        )
 
     def _get_hourly_limit(self, user: User) -> int:
         free_limit = int(getattr(settings, "FREE_TIER_HOURLY_LIMIT", 4))
@@ -274,6 +335,7 @@ class AIService:
         doc_type = req.doc_type
         meta = req.metadata_json or {}
         diagram_rules = self._build_diagram_instructions(req.visual_mode, req.diagram_style)
+        ref_block = self._format_reference_block(req)
 
         if doc_type == DocumentType.ASSIGNMENT:
             context_lines = [
@@ -286,7 +348,7 @@ class AIService:
             prompt = (
                 "You are an academic computer science and engineering writing assistant. "
                 "Draft a rigorous, well-structured university assignment or lab report.\n\n"
-                f"Assignment / Lab Brief:\n{req.project_brief}\n\n"
+                f"Assignment / Lab Brief:\n{req.project_brief}\n{ref_block}\n"
                 f"Course Metadata:\n{context_block or 'Standard undergraduate submission'}\n\n"
                 "Section Requirements:\n"
                 "- title: Formal academic title\n"
@@ -319,7 +381,7 @@ class AIService:
             prompt = (
                 "You are an executive technical recruiter and resume architect. "
                 "Transform the candidate's background into an ATS-friendly, high-impact single-page A4 CV/Resume.\n\n"
-                f"Candidate Background & Target Role:\n{req.project_brief}\n\n"
+                f"Candidate Background & Target Role:\n{req.project_brief}\n{ref_block}\n"
                 f"Profile Details:\n{context_block or 'Extract from brief'}\n\n"
                 "Section Requirements:\n"
                 "- full_name_and_headline: 'Full Name — Target Role Title'\n"
@@ -344,7 +406,7 @@ class AIService:
             )
             prompt = (
                 "You are a principal technical consultant writing an executive-ready project or engineering report.\n\n"
-                f"Report Brief:\n{req.project_brief}\n\n"
+                f"Report Brief:\n{req.project_brief}\n{ref_block}\n"                
                 f"Report Metadata:\n{context_block or 'Executive & technical stakeholders'}\n\n"
                 "Section Requirements:\n"
                 "- title: Clear, authoritative report title\n"
@@ -380,7 +442,7 @@ class AIService:
         )
         prompt = (
             "You are a senior freelance proposal architect. Draft a clear, persuasive, client-ready project proposal.\n\n"
-            f"Project Brief:\n{req.project_brief}\n\n"
+            f"Project Brief:\n{req.project_brief}\n{ref_block}\n"        
             f"{budget_note}\n"
             f"Currency Rule: {currency_instruction}\n\n"
             "Section Requirements:\n"

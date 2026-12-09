@@ -134,3 +134,20 @@ class GeminiReportSchema(_BaseGeminiSchema):
 
 class GeminiVisualOnlySchema(_BaseGeminiSchema):
     pass
+
+class GeminiCvProfileExtractSchema(BaseModel):
+    candidate_name: str = ""
+    target_role: str = ""
+    location: str = ""
+    phone: str = ""
+    github_url: str = ""
+    linkedin_url: str = ""
+    extracted_summary: str = ""
+
+
+class AIParseReferenceResponse(BaseModel):
+    filename: str
+    doc_type: str
+    char_count: int
+    extracted_text: str
+    cv_profile: GeminiCvProfileExtractSchema | None = None
