@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -21,16 +21,21 @@ def create_client(
 
 @router.get("", response_model=list[ClientResponse])
 def list_clients(
-    search: str | None = Query(default=None, description="Search by client name, email, or company"),
+    search: str | None = Query(
+        default=None,
+        max_length=100,
+        description="Search by client name, email, or company",
+    ),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ClientResponse]:
-    return ClientService(db).list_clients(current_user, search=search)
+    normalized_search = search.strip() if search and search.strip() else None
+    return ClientService(db).list_clients(current_user, search=normalized_search)
 
 
 @router.get("/{client_id}", response_model=ClientResponse)
 def get_client(
-    client_id: int,
+    client_id: int = Path(..., ge=1, description="Positive integer ID of the client"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ClientResponse:
@@ -39,19 +44,24 @@ def get_client(
 
 @router.patch("/{client_id}", response_model=ClientResponse)
 def update_client(
-    client_id: int,
     body: ClientUpdate,
+    client_id: int = Path(..., ge=1, description="Positive integer ID of the client"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ClientResponse:
+    if not body.model_dump(exclude_unset=True):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="At least one field must be provided to update a client.",
+        )
     return ClientService(db).update_client(current_user, client_id, body)
 
 
 @router.delete("/{client_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_client(
-    client_id: int,
+    client_id: int = Path(..., ge=1, description="Positive integer ID of the client"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
     ClientService(db).delete_client(current_user, client_id)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)git
