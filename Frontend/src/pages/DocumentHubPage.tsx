@@ -1,15 +1,18 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowUp,
   BarChart3,
   Briefcase,
   FilePlus2,
+  FileText,
   GraduationCap,
   Layers,
+  Paperclip,
   Sparkles,
   UserCheck,
   Workflow,
+  X,
 } from "lucide-react";
 import { api, extractApiError } from "../api/client";
 import { useAuth } from "../context/AuthContext";
@@ -31,8 +34,8 @@ interface DocTypeCardConfig {
   icon: React.FC<{ className?: string }>;
   iconColor: string;
   placeholder: string;
+  uploadHint: string;
   defaultDiagram: DiagramStyle;
-  starters: string[];
 }
 
 const DOC_CARDS: DocTypeCardConfig[] = [
@@ -44,12 +47,8 @@ const DOC_CARDS: DocTypeCardConfig[] = [
     iconColor: "text-cyan-400",
     placeholder:
       "Describe the client's project, required tech stack, milestones, and deliverables...",
+    uploadHint: "Optional: Attach Job Description or Client RFP (.pdf, .docx, .txt)",
     defaultDiagram: "auto",
-    starters: [
-      "Build a responsive e-commerce storefront with product filtering, cart management, Stripe checkout integration, and an admin inventory dashboard. Include phased milestones, acceptance criteria, and fixed-price deliverables.",
-      "Redesign a B2B SaaS marketing site and component library with responsive layouts, interactive pricing calculator, SEO optimization, and developer handoff documentation.",
-      "Develop a custom client onboarding portal with role-based access, automated email notifications, live status tracking, and PDF invoice generation.",
-    ],
   },
   {
     type: "assignment",
@@ -59,12 +58,8 @@ const DOC_CARDS: DocTypeCardConfig[] = [
     iconColor: "text-violet-400",
     placeholder:
       "Paste your assignment prompt, lab requirements, algorithms, or system specifications...",
+    uploadHint: "Optional: Attach Lab Manual, Rubric, or Notes (.pdf, .docx, .txt)",
     defaultDiagram: "flowchart",
-    starters: [
-      "Compare NRZ-L, NRZI, and Manchester line encoding schemes for Data Communications. Include bit-stream encoding rules, clock synchronization analysis, DC component comparison, and signal flow diagrams.",
-      "Design a modular multi-tier web application architecture for a university lab submission. Cover functional and non-functional requirements, system architecture diagram, database schema, and verification test cases.",
-      "Normalize an unnormalized university course registration table up to Third Normal Form (3NF), present the Entity-Relationship diagram, and analyze index selectivity for common queries.",
-    ],
   },
   {
     type: "cv_resume",
@@ -73,13 +68,9 @@ const DOC_CARDS: DocTypeCardConfig[] = [
     icon: UserCheck,
     iconColor: "text-emerald-400",
     placeholder:
-      "Summarize your experience, key projects, tech stack, education, and target role...",
+      "Summarize your experience, target role, or how you want to update your uploaded CV...",
+    uploadHint: "Optional: Upload Existing CV/Resume to Auto-Fill & Update (.pdf, .docx, .txt)",
     defaultDiagram: "auto",
-    starters: [
-      "Create an ATS-optimized single-page CV for a Full-Stack Software Engineer experienced in React, TypeScript, C#/.NET, Python, PostgreSQL, and Docker. Highlight end-to-end web platforms, API performance, and cloud deployments.",
-      "Draft a modern technical resume for a Frontend Engineer specializing in React, TypeScript, Tailwind CSS, responsive design systems, and interactive data visualization.",
-      "Structure an engineering CV emphasizing RESTful API architecture, relational database modeling, Redis caching, JWT authentication, and automated CI/CD pipelines.",
-    ],
   },
   {
     type: "report",
@@ -89,12 +80,8 @@ const DOC_CARDS: DocTypeCardConfig[] = [
     iconColor: "text-amber-400",
     placeholder:
       "Describe the system evaluation, audit findings, benchmarks, or project status to report...",
+    uploadHint: "Optional: Attach System Specs, Logs, or Raw Report (.pdf, .docx, .txt)",
     defaultDiagram: "sequence",
-    starters: [
-      "Write an executive engineering report analyzing API response latency, relational query bottlenecks, read-through caching impact, and phased scalability recommendations.",
-      "Prepare a stakeholder progress report summarizing completed sprint deliverables, QA test coverage, resolved technical risks, and next-phase release milestones.",
-      "Document a technical security assessment covering OAuth 2.0 login flows, multi-tenant data isolation, input sanitization, and prioritized hardening actions.",
-    ],
   },
 ];
 
@@ -137,12 +124,12 @@ const STARTER_PROMPTS: Record<DocumentType, { label: string; prompt: string }[]>
     {
       label: "Full-Stack Software Engineer",
       prompt:
-        "Create an ATS-optimized single-page CV for a Full-Stack Software Engineer experienced in React, TypeScript, C#/.NET, Python, PostgreSQL, and Docker. Highlight end-to-end web platforms, API performance, and cloud deployments.",
+        "Create or update an ATS-optimized single-page CV for a Full-Stack Software Engineer experienced in React, TypeScript, C#/.NET, Python, PostgreSQL, and Docker. Highlight end-to-end web platforms and API performance.",
     },
     {
-      label: "Frontend & UI Engineer",
+      label: "Tailor Uploaded CV to Role",
       prompt:
-        "Draft a modern technical resume for a Frontend Engineer specializing in React, TypeScript, Tailwind CSS, responsive design systems, and interactive data visualization.",
+        "Update my uploaded resume to emphasize backend API architecture, cloud deployment pipelines, measurable performance metrics, and leadership impact for a Senior Software Engineer role.",
     },
     {
       label: "Backend & Cloud Systems Engineer",
@@ -172,12 +159,18 @@ const STARTER_PROMPTS: Record<DocumentType, { label: string; prompt: string }[]>
 export const DocumentHubPage: React.FC = () => {
   const navigate = useNavigate();
   const { user, refreshUser } = useAuth();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [selectedType, setSelectedType] = useState<DocumentType>("proposal");
   const [brief, setBrief] = useState("");
   const [clients, setClients] = useState<Client[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [templateId, setTemplateId] = useState<number>(0);
+
+  // Optional Reference Document State
+  const [referenceFilename, setReferenceFilename] = useState<string>("");
+  const [referenceText, setReferenceText] = useState<string>("");
+  const [uploadingRef, setUploadingRef] = useState<boolean>(false);
 
   // Proposal-specific fields
   const [clientId, setClientId] = useState<number>(0);
@@ -186,12 +179,19 @@ export const DocumentHubPage: React.FC = () => {
   const [budgetHint, setBudgetHint] = useState("");
 
   // Assignment-specific fields
+  const [assignmentTemplate, setAssignmentTemplate] = useState<"standard" | "qoumi">("standard");
+  const [universityName, setUniversityName] = useState("");
+  const [department, setDepartment] = useState("");
   const [courseCode, setCourseCode] = useState("");
   const [courseTitle, setCourseTitle] = useState("");
+  const [semester, setSemester] = useState("");
   const [studentName, setStudentName] = useState(user?.name || "");
   const [enrollmentId, setEnrollmentId] = useState("");
   const [partnerName, setPartnerName] = useState("");
+  const [partnerId, setPartnerId] = useState("");
   const [instructorName, setInstructorName] = useState("");
+  const [deliverableLabel, setDeliverableLabel] = useState("Lab Journal / Assignment");
+  const [submissionDate, setSubmissionDate] = useState("");
 
   // CV / Resume-specific fields
   const [candidateName, setCandidateName] = useState(user?.name || "");
@@ -215,9 +215,12 @@ export const DocumentHubPage: React.FC = () => {
     Promise.all([api.get<Client[]>("/clients"), api.get<Template[]>("/templates")])
       .then(([cRes, tRes]) => {
         setClients(cRes.data);
-        setTemplates(tRes.data);
+        const proposalTemplates = tRes.data.filter(
+          (t) => !t.name.toLowerCase().includes("qoumi")
+        );
+        setTemplates(proposalTemplates);
         if (cRes.data[0]) setClientId(cRes.data[0].id);
-        if (tRes.data[0]) setTemplateId(tRes.data[0].id);
+        if (proposalTemplates[0]) setTemplateId(proposalTemplates[0].id);
       })
       .catch(() => {});
   }, []);
@@ -236,15 +239,68 @@ export const DocumentHubPage: React.FC = () => {
     }
   };
 
+  const handleReferenceFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploadingRef(true);
+    setError(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("doc_type", selectedType);
+
+      const res = await api.post("/ai/parse-reference", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+
+      setReferenceFilename(res.data.filename);
+      setReferenceText(res.data.extracted_text);
+
+      // Auto-populate CV fields when an existing resume is uploaded
+      if (selectedType === "cv_resume" && res.data.cv_profile) {
+        const p = res.data.cv_profile;
+        if (p.candidate_name) setCandidateName(p.candidate_name);
+        if (p.target_role) setTargetRole(p.target_role);
+        if (p.location) setLocation(p.location);
+        if (p.phone) setPhone(p.phone);
+        if (p.github_url) setGithubUrl(p.github_url);
+        if (p.linkedin_url) setLinkedinUrl(p.linkedin_url);
+        if (!brief.trim()) {
+          setBrief(
+            "Update and refine my uploaded CV into a polished, ATS-ready single-page resume with strong action verbs and quantified achievements."
+          );
+        }
+      }
+    } catch (err) {
+      setError(extractApiError(err));
+    } finally {
+      setUploadingRef(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const clearReferenceFile = () => {
+    setReferenceFilename("");
+    setReferenceText("");
+  };
+
   const buildMetadata = (): Record<string, any> => {
     if (selectedType === "assignment") {
       return {
+        assignment_template: assignmentTemplate,
+        university_name: universityName.trim(),
+        department: department.trim(),
         course_code: courseCode.trim(),
         course_title: courseTitle.trim(),
+        semester: semester.trim(),
         student_name: studentName.trim() || user?.name,
         enrollment_id: enrollmentId.trim(),
         partner_name: partnerName.trim(),
+        partner_id: partnerId.trim(),
         instructor_name: instructorName.trim(),
+        deliverable_label: deliverableLabel.trim() || "Assignment / Lab",
+        submission_date: submissionDate.trim(),
       };
     }
     if (selectedType === "cv_resume") {
@@ -270,8 +326,8 @@ export const DocumentHubPage: React.FC = () => {
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (brief.trim().length < 10) {
-      setError("Please describe your document in at least 10 characters.");
+    if (brief.trim().length < 10 && !referenceText) {
+      setError("Please describe your document or attach a reference file.");
       return;
     }
     if (selectedType === "proposal" && !clientId) {
@@ -282,12 +338,17 @@ export const DocumentHubPage: React.FC = () => {
     setError(null);
     setSubmitting(true);
     try {
-      const visualMode = diagramChoice === "none" ? "none" : diagramChoice === "auto" ? "auto" : "mermaid";
+      const visualMode =
+        diagramChoice === "none" ? "none" : diagramChoice === "auto" ? "auto" : "mermaid";
       const diagramStyle: DiagramStyle = diagramChoice === "none" ? "auto" : diagramChoice;
+
+      const effectiveBrief =
+        brief.trim() ||
+        `Generate a complete ${activeConfig.label} based on the attached reference document (${referenceFilename}).`;
 
       const res = await api.post<AIGenerateProposalResponse>("/ai/generate-document", {
         doc_type: selectedType,
-        project_brief: brief.trim(),
+        project_brief: effectiveBrief,
         client_id: selectedType === "proposal" ? clientId : null,
         template_id: templateId || null,
         pricing_type: pricingType,
@@ -296,6 +357,8 @@ export const DocumentHubPage: React.FC = () => {
         visual_mode: visualMode,
         diagram_style: diagramStyle,
         metadata_json: buildMetadata(),
+        reference_text: referenceText || null,
+        reference_filename: referenceFilename || null,
         save_as_draft: true,
       });
 
@@ -344,13 +407,12 @@ export const DocumentHubPage: React.FC = () => {
   return (
     <div className="min-h-[82vh] flex flex-col items-center justify-center py-6">
       <div className="w-full max-w-3xl space-y-8">
-        {/* Centered Serif/Clean Hero Title */}
         <div className="text-center space-y-2">
           <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-white">
             What document are we creating?
           </h1>
           <p className="text-sm text-zinc-400">
-            Select a document studio below, provide key details, and generate a formatted A4 PDF.
+            Select a document studio below, optionally attach a reference file, and generate a formatted A4 PDF.
           </p>
         </div>
 
@@ -374,9 +436,7 @@ export const DocumentHubPage: React.FC = () => {
                   <div className="h-8 w-8 rounded-lg bg-[#121215] border border-[#2A2A30] flex items-center justify-center">
                     <Icon className={`h-4 w-4 ${card.iconColor}`} />
                   </div>
-                  {active && (
-                    <span className="h-2 w-2 rounded-full bg-cyan-400" />
-                  )}
+                  {active && <span className="h-2 w-2 rounded-full bg-cyan-400" />}
                 </div>
                 <div className="mt-3">
                   <div className="text-xs font-semibold text-zinc-100">{card.label}</div>
@@ -395,9 +455,9 @@ export const DocumentHubPage: React.FC = () => {
           </div>
         )}
 
-        {/* Guided Context Inputs Tailored to Selected Document Type */}
         <form onSubmit={handleGenerate} className="space-y-4">
-          <div className="rounded-2xl bg-[#1A1A1E] border border-[#27272C] p-4">
+          {/* Guided Context Inputs Tailored to Selected Document Type */}
+          <div className="rounded-2xl bg-[#1A1A1E] border border-[#27272C] p-4 space-y-3">
             {selectedType === "proposal" && (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
@@ -472,50 +532,85 @@ export const DocumentHubPage: React.FC = () => {
             )}
 
             {selectedType === "assignment" && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <input
-                  type="text"
-                  value={courseCode}
-                  onChange={(e) => setCourseCode(e.target.value)}
-                  placeholder="Course Code (e.g. CSC-313)"
-                  className="rounded-lg bg-[#121215] border border-[#2A2A30] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-violet-500 focus:outline-none"
-                />
-                <input
-                  type="text"
-                  value={courseTitle}
-                  onChange={(e) => setCourseTitle(e.target.value)}
-                  placeholder="Course Title (e.g. Software Construction)"
-                  className="rounded-lg bg-[#121215] border border-[#2A2A30] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-violet-500 focus:outline-none"
-                />
-                <input
-                  type="text"
-                  value={instructorName}
-                  onChange={(e) => setInstructorName(e.target.value)}
-                  placeholder="Instructor Name"
-                  className="rounded-lg bg-[#121215] border border-[#2A2A30] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-violet-500 focus:outline-none"
-                />
-                <input
-                  type="text"
-                  value={studentName}
-                  onChange={(e) => setStudentName(e.target.value)}
-                  placeholder="Student Name"
-                  className="rounded-lg bg-[#121215] border border-[#2A2A30] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-violet-500 focus:outline-none"
-                />
-                <input
-                  type="text"
-                  value={enrollmentId}
-                  onChange={(e) => setEnrollmentId(e.target.value)}
-                  placeholder="Enrollment ID (optional)"
-                  className="rounded-lg bg-[#121215] border border-[#2A2A30] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-violet-500 focus:outline-none"
-                />
-                <input
-                  type="text"
-                  value={partnerName}
-                  onChange={(e) => setPartnerName(e.target.value)}
-                  placeholder="Partner Name & ID (optional)"
-                  className="rounded-lg bg-[#121215] border border-[#2A2A30] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-violet-500 focus:outline-none"
-                />
-              </div>
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    value={courseTitle}
+                    onChange={(e) => setCourseTitle(e.target.value)}
+                    placeholder="Subject / Course Title"
+                    className="rounded-lg bg-[#121215] border border-[#2A2A30] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-violet-500 focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={courseCode}
+                    onChange={(e) => setCourseCode(e.target.value)}
+                    placeholder="Course Code (optional)"
+                    className="rounded-lg bg-[#121215] border border-[#2A2A30] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-violet-500 focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={instructorName}
+                    onChange={(e) => setInstructorName(e.target.value)}
+                    placeholder="Instructor Name"
+                    className="rounded-lg bg-[#121215] border border-[#2A2A30] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-violet-500 focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={studentName}
+                    onChange={(e) => setStudentName(e.target.value)}
+                    placeholder="Student Name"
+                    className="rounded-lg bg-[#121215] border border-[#2A2A30] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-violet-500 focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={enrollmentId}
+                    onChange={(e) => setEnrollmentId(e.target.value)}
+                    placeholder="Enrollment ID (optional)"
+                    className="rounded-lg bg-[#121215] border border-[#2A2A30] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-violet-500 focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={submissionDate}
+                    onChange={(e) => setSubmissionDate(e.target.value)}
+                    placeholder="Date (e.g. 10-December-2026)"
+                    className="rounded-lg bg-[#121215] border border-[#2A2A30] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-violet-500 focus:outline-none"
+                  />
+                </div>
+
+                {assignmentTemplate === "qoumi" && (
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 border-t border-[#26262C]">
+                    <input
+                      type="text"
+                      value={universityName}
+                      onChange={(e) => setUniversityName(e.target.value)}
+                      placeholder="University Name (optional)"
+                      className="rounded-lg bg-[#121215] border border-[#2A2A30] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-cyan-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={department}
+                      onChange={(e) => setDepartment(e.target.value)}
+                      placeholder="Department (optional)"
+                      className="rounded-lg bg-[#121215] border border-[#2A2A30] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-cyan-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={partnerName}
+                      onChange={(e) => setPartnerName(e.target.value)}
+                      placeholder="Partner Name (optional)"
+                      className="rounded-lg bg-[#121215] border border-[#2A2A30] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-cyan-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={partnerId}
+                      onChange={(e) => setPartnerId(e.target.value)}
+                      placeholder="Partner Enrollment (optional)"
+                      className="rounded-lg bg-[#121215] border border-[#2A2A30] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-cyan-500 focus:outline-none"
+                    />
+                  </div>
+                )}
+              </>
             )}
 
             {selectedType === "cv_resume" && (
@@ -594,6 +689,27 @@ export const DocumentHubPage: React.FC = () => {
 
           {/* Central Dark Prompt Composer Box */}
           <div className="rounded-2xl bg-[#1E1E22] border border-[#2E2E35] p-4 shadow-xl space-y-3 focus-within:border-cyan-500/60 transition">
+            {/* Attached Reference File Pill (when uploaded) */}
+            {referenceFilename && (
+              <div className="flex items-center justify-between rounded-xl bg-cyan-500/10 border border-cyan-500/30 px-3 py-2 text-xs text-cyan-200">
+                <div className="flex items-center gap-2 truncate">
+                  <FileText className="h-4 w-4 text-cyan-400 shrink-0" />
+                  <span className="font-medium truncate">{referenceFilename}</span>
+                  <span className="text-[11px] text-cyan-400/80 shrink-0">
+                    ({referenceText.length.toLocaleString()} chars extracted)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={clearReferenceFile}
+                  title="Remove reference file"
+                  className="p-1 rounded-lg hover:bg-cyan-500/20 text-cyan-300"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
             <textarea
               rows={3}
               value={brief}
@@ -605,6 +721,26 @@ export const DocumentHubPage: React.FC = () => {
             {/* Bottom Composer Pill Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#2A2A31]">
               <div className="flex flex-wrap items-center gap-2">
+                {/* Hidden File Input + Optional Attach Pill */}
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".pdf,.docx,.txt,.md"
+                  onChange={handleReferenceFileChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={uploadingRef}
+                  onClick={() => fileInputRef.current?.click()}
+                  title={activeConfig.uploadHint}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#141417] hover:bg-[#25252B] border border-[#2B2B32] px-3 py-1 text-xs text-zinc-300 transition disabled:opacity-50"
+                >
+                  <Paperclip className="h-3.5 w-3.5 text-cyan-400" />
+                  <span>{uploadingRef ? "Reading file..." : "Attach File (Optional)"}</span>
+                </button>
+
+                {/* Proposal Template Picker */}
                 {selectedType === "proposal" && templates.length > 0 && (
                   <div className="inline-flex items-center gap-1.5 rounded-full bg-[#141417] border border-[#2B2B32] px-3 py-1 text-xs text-zinc-300">
                     <Layers className="h-3.5 w-3.5 text-cyan-400" />
@@ -618,6 +754,27 @@ export const DocumentHubPage: React.FC = () => {
                           {t.name}
                         </option>
                       ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* Assignment-Only Template Picker (Standard vs Qoumi Template) */}
+                {selectedType === "assignment" && (
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-[#141417] border border-violet-500/40 px-3 py-1 text-xs text-zinc-200">
+                    <Layers className="h-3.5 w-3.5 text-violet-400" />
+                    <select
+                      value={assignmentTemplate}
+                      onChange={(e) =>
+                        setAssignmentTemplate(e.target.value as "standard" | "qoumi")
+                      }
+                      className="bg-transparent text-xs text-zinc-200 focus:outline-none"
+                    >
+                      <option value="standard" className="bg-[#18181B]">
+                        Standard Academic
+                      </option>
+                      <option value="qoumi" className="bg-[#18181B]">
+                        Qoumi Template (Consolas)
+                      </option>
                     </select>
                   </div>
                 )}
@@ -651,7 +808,7 @@ export const DocumentHubPage: React.FC = () => {
 
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || uploadingRef}
                 className="inline-flex items-center gap-2 rounded-full bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-bold text-xs px-4 py-2 transition disabled:opacity-50"
               >
                 <Sparkles className="h-3.5 w-3.5" />
