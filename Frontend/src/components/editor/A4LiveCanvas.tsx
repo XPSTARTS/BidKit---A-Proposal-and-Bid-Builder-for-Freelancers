@@ -145,6 +145,270 @@ export const A4LiveCanvas: React.FC<A4LiveCanvasProps> = ({
   // =========================================================================
   if (proposal.doc_type === "assignment") {
     const keywords = Array.isArray(meta.keywords) ? (meta.keywords as string[]) : [];
+
+    // =======================================================================
+    // 1A. QOUMI TEMPLATE (ASSIGNMENT ONLY • CONSOLAS • WHITE CANVAS)
+    // =======================================================================
+    if (meta.assignment_template === "qoumi") {
+      return (
+        <div
+          className="space-y-8 mx-auto"
+          style={{ fontFamily: "'Consolas', 'DejaVu Sans Mono', monospace" }}
+        >
+          {/* PAGE 1: QOUMI COVER & RUBRIC SHEET */}
+          <div className="w-[794px] min-h-[1123px] bg-white text-slate-900 shadow-2xl p-2 mx-auto">
+            <div className="relative w-full min-h-[1105px] border-2 border-slate-700 p-1">
+              <div className="relative w-full min-h-[1095px] border border-slate-500 pl-36 pr-10 py-8 overflow-hidden">
+                {/* Left Sweeping Wave Lines */}
+                <svg
+                  className="absolute top-0 left-0 h-full w-40 pointer-events-none"
+                  viewBox="0 0 160 800"
+                  preserveAspectRatio="none"
+                >
+                  <defs>
+                    <linearGradient id="qoumiCanvasWave" x1="0%" y1="0%" x2="0%" y2="100%">
+                      <stop offset="0%" stopColor="#0284c7" />
+                      <stop offset="52%" stopColor="#3b82f6" />
+                      <stop offset="100%" stopColor="#9333ea" />
+                    </linearGradient>
+                  </defs>
+                  {Array.from({ length: 18 }).map((_, i) => (
+                    <path
+                      key={i}
+                      d={`M ${-15 + i * 4} 0 C ${145 - i * 3} 180, ${-25 + i * 4} 380, ${115 - i * 2} 560 C ${155 - i * 3} 680, ${35 + i * 3} 750, ${10 + i * 3} 800`}
+                      fill="none"
+                      stroke="url(#qoumiCanvasWave)"
+                      strokeWidth="1.35"
+                      strokeOpacity="0.72"
+                    />
+                  ))}
+                </svg>
+
+                {/* Top-Right Diagonal Accent Lines */}
+                <svg
+                  className="absolute top-0 right-0 w-48 h-36 pointer-events-none"
+                  viewBox="0 0 200 140"
+                  preserveAspectRatio="none"
+                >
+                  {Array.from({ length: 14 }).map((_, i) => (
+                    <line
+                      key={i}
+                      x1={25 + i * 12}
+                      y1={0}
+                      x2={200}
+                      y2={125 - i * 8}
+                      stroke="#0284c7"
+                      strokeWidth="1.4"
+                      strokeOpacity="0.68"
+                    />
+                  ))}
+                </svg>
+
+                <div className="relative z-10">
+                  {/* Permanent Geometric Emblem */}
+                  <div className="flex justify-center mb-4">
+                    <div className="h-20 w-20 rounded-full border-[3px] border-sky-600 bg-gradient-to-br from-sky-50 via-sky-100 to-violet-100 p-1.5 flex items-center justify-center">
+                      <div className="h-full w-full rounded-full border-2 border-indigo-900 bg-white flex items-center justify-center">
+                        <div className="h-8 w-8 rotate-45 border-2 border-sky-600 bg-gradient-to-br from-sky-600 to-violet-700 flex items-center justify-center">
+                          <div className="h-3 w-3 rounded-full bg-white border-2 border-sky-300" />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Optional University & Department Header */}
+                  {(meta.university_name || meta.department) && (
+                    <div className="text-center mb-6">
+                      {meta.university_name && (
+                        <div className="text-xl font-bold text-slate-900">
+                          {String(meta.university_name)}
+                        </div>
+                      )}
+                      {meta.department && (
+                        <div className="text-base font-bold text-slate-800 mt-0.5">
+                          {String(meta.department)}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Subject / Course & Instructor */}
+                  <div className="space-y-2 mb-4">
+                    <div className="text-base font-bold text-slate-900">
+                      {meta.course_code ? `${String(meta.course_code)}: ` : ""}
+                      {String(meta.course_title || proposal.title)}
+                      {meta.semester ? ` (${String(meta.semester)})` : ""}
+                    </div>
+                    <div className="text-sm text-slate-900">
+                      <strong>Instructor:</strong>{" "}
+                      {String(meta.instructor_name || "Course Instructor")}
+                    </div>
+                  </div>
+
+                  <hr className="border-0 h-1 bg-sky-400 my-3.5 w-[94%]" />
+
+                  {/* Student & Enrollment */}
+                  <div className="space-y-1.5 text-sm text-slate-900">
+                    <div>
+                      <strong>Student:</strong> {String(meta.student_name || ownerName)}
+                      {meta.partner_name ? `, ${String(meta.partner_name)}` : ""}
+                    </div>
+                    <div>
+                      <strong>Enrollment:</strong> {String(meta.enrollment_id || "—")}
+                      {meta.partner_id ? `, ${String(meta.partner_id)}` : ""}
+                    </div>
+                  </div>
+
+                  <hr className="border-0 h-1 bg-sky-400 my-3.5 w-[94%]" />
+
+                  {/* Assignment / Lab Title & Date */}
+                  <div className="space-y-1.5 text-sm text-slate-900">
+                    <div>
+                      <strong>{String(meta.deliverable_label || "Assignment / Lab")}:</strong>{" "}
+                      {proposal.title}
+                    </div>
+                    <div>
+                      <strong>Date:</strong> {String(meta.submission_date || todayLabel)}
+                    </div>
+                  </div>
+
+                  <hr className="border-0 h-1 bg-sky-400 my-3.5 w-[94%]" />
+
+                  {/* Evaluation Marks Table */}
+                  <table className="w-[94%] border-collapse text-xs text-center my-5">
+                    <thead>
+                      <tr className="bg-slate-50">
+                        <th rowSpan={2} className="border border-slate-900 px-2 py-1.5 w-[14%]">
+                          Task<br />No:
+                        </th>
+                        <th colSpan={2} className="border border-slate-900 px-2 py-1.5 w-[34%]">
+                          Task Wise Marks
+                        </th>
+                        <th colSpan={2} className="border border-slate-900 px-2 py-1.5 w-[34%]">
+                          Documentation<br />Marks
+                        </th>
+                        <th rowSpan={2} className="border border-slate-900 px-2 py-1.5 w-[18%]">
+                          Total<br />Marks<br />(25)
+                        </th>
+                      </tr>
+                      <tr className="bg-slate-50">
+                        <th className="border border-slate-900 px-2 py-1">Assigned</th>
+                        <th className="border border-slate-900 px-2 py-1">Obtained</th>
+                        <th className="border border-slate-900 px-2 py-1">Assigned</th>
+                        <th className="border border-slate-900 px-2 py-1">Obtained</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[1, 2, 3, 4, 5].map((taskNo) => (
+                        <tr key={taskNo}>
+                          <td className="border border-slate-900 py-1.5">{taskNo}</td>
+                          <td className="border border-slate-900 py-1.5">5</td>
+                          <td className="border border-slate-900 py-1.5"></td>
+                          {taskNo === 1 && (
+                            <>
+                              <td rowSpan={5} className="border border-slate-900"></td>
+                              <td rowSpan={5} className="border border-slate-900"></td>
+                              <td rowSpan={5} className="border border-slate-900"></td>
+                            </>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+
+                  {/* Comments & Signature Box */}
+                  <div className="relative w-[94%] h-28 border border-slate-900 bg-white p-3 mt-4">
+                    <div className="text-sm font-bold text-slate-900">Comments:</div>
+                    <div className="absolute right-4 bottom-3 text-sm font-bold text-slate-900">
+                      Signature
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* PAGE 2+: QOUMI CONTENT PAGES */}
+          <div className="w-[794px] min-h-[1123px] bg-white text-slate-900 shadow-2xl px-14 py-12 mx-auto">
+            <div className="border-b-4 border-sky-400 pb-3 mb-5">
+              <EditableText
+                value={proposal.title}
+                multiline={false}
+                onCommit={(title) => onSaveLiveText({ title })}
+                className="text-xl font-bold text-slate-900"
+              />
+            </div>
+
+            {meta.abstract && (
+              <div className="border border-slate-200 border-l-4 border-l-sky-400 bg-slate-50 p-3.5 mb-5 text-xs leading-relaxed">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-sky-700 mb-1">
+                  Abstract
+                </div>
+                <EditableText
+                  value={String(meta.abstract)}
+                  onCommit={(abstract) =>
+                    onSaveLiveText({ metadata_json: { ...meta, abstract } })
+                  }
+                />
+                {keywords.length > 0 && (
+                  <div className="mt-2 text-[11px] text-slate-600">
+                    <strong>Keywords:</strong> {keywords.join(", ")}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="space-y-5 text-[13px] leading-relaxed">
+              <section>
+                <h2 className="text-sm font-bold uppercase tracking-wide text-sky-700 border-b border-sky-200 pb-1 mb-2">
+                  1. Problem Statement &amp; Objectives
+                </h2>
+                <EditableText
+                  value={proposal.scope}
+                  onCommit={(scope) => onSaveLiveText({ scope })}
+                />
+              </section>
+
+              <section>
+                <h2 className="text-sm font-bold uppercase tracking-wide text-sky-700 border-b border-sky-200 pb-1 mb-2">
+                  2. Methodology &amp; System Design
+                </h2>
+                <EditableText
+                  value={proposal.deliverables}
+                  onCommit={(deliverables) => onSaveLiveText({ deliverables })}
+                />
+              </section>
+
+              {renderDiagramSection("Figure 1 — System & Algorithmic Architecture")}
+
+              <section>
+                <h2 className="text-sm font-bold uppercase tracking-wide text-sky-700 border-b border-sky-200 pb-1 mb-2">
+                  3. Implementation &amp; Results Analysis
+                </h2>
+                <EditableText
+                  value={proposal.timeline}
+                  onCommit={(timeline) => onSaveLiveText({ timeline })}
+                />
+              </section>
+
+              <section>
+                <h2 className="text-sm font-bold uppercase tracking-wide text-sky-700 border-b border-sky-200 pb-1 mb-2">
+                  4. Conclusion &amp; References
+                </h2>
+                <EditableText
+                  value={proposal.terms}
+                  onCommit={(terms) => onSaveLiveText({ terms })}
+                />
+              </section>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // =======================================================================
+    // 1B. STANDARD ACADEMIC TEMPLATE (existing v2 layout)
+    // =======================================================================
     return (
       <div className="w-[794px] min-h-[1123px] bg-white text-slate-900 shadow-2xl px-14 py-12 mx-auto">
         <div className="border-b-2 pb-4 mb-5" style={{ borderColor: accent }}>
