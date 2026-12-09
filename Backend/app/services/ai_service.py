@@ -230,7 +230,12 @@ class AIService:
                 "Generate a rich Mermaid flowchart ('flowchart TD' or 'flowchart LR') using semantic node shapes: "
                 "([Stadium]) for start/end actors, [(Cylinder)] for databases/caches, {Diamond} for decisions/checks, "
                 "[[Subroutine]] for services/modules, and {{Hexagon}} for workers/auth gates. "
-                "Group related tiers inside 'subgraph TierName [Tier Label] ... end' blocks."
+                "Group related tiers inside 'subgraph TierName [Tier Label] ... end' blocks. "
+                "At the bottom of the flowchart, define tasteful pastel architectural classes and assign them to nodes: "
+                "classDef client fill:#e0f2fe,stroke:#0284c7,color:#0f172a; "
+                "classDef service fill:#dcfce7,stroke:#16a34a,color:#0f172a; "
+                "classDef queue fill:#fef3c7,stroke:#d97706,color:#0f172a; "
+                "classDef storage fill:#ede9fe,stroke:#7c3aed,color:#0f172a;"
             ),
             "sequence": (
                 "Generate a Mermaid 'sequenceDiagram' with 'autonumber', clear participants/actors, "
