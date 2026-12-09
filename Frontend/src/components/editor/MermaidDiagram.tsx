@@ -10,6 +10,9 @@ mermaid.initialize({
     htmlLabels: false,
     useMaxWidth: true,
     curve: "basis",
+    padding: 14,
+    nodeSpacing: 34,
+    rankSpacing: 40,
   },
   sequence: {
     useMaxWidth: true,
@@ -17,16 +20,16 @@ mermaid.initialize({
   themeVariables: {
     fontFamily: "Helvetica, Arial, sans-serif",
     fontSize: "13px",
-    primaryColor: "#f8fafc",
+    primaryColor: "#eff6ff",
     primaryTextColor: "#0f172a",
-    primaryBorderColor: "#334155",
-    lineColor: "#334155",
-    secondaryColor: "#f1f5f9",
+    primaryBorderColor: "#2563eb",
+    lineColor: "#475569",
+    secondaryColor: "#f0fdf4",
     secondaryTextColor: "#0f172a",
-    secondaryBorderColor: "#64748b",
-    tertiaryColor: "#ffffff",
+    secondaryBorderColor: "#16a34a",
+    tertiaryColor: "#fefce8",
     tertiaryTextColor: "#0f172a",
-    tertiaryBorderColor: "#94a3b8",
+    tertiaryBorderColor: "#ca8a04",
     clusterBkg: "#f8fafc",
     clusterBorder: "#94a3b8",
     edgeLabelBackground: "#ffffff",
@@ -35,18 +38,10 @@ mermaid.initialize({
 });
 
 const normalizeMermaidSvg = (svg: string): string =>
-  svg
-    // Replace the FIRST style attribute (the root <svg> carries it) with a
-    // predictable, print-friendly one.
-    .replace(
-      /style="[^"]*"/i,
-      'style="max-width: 100%; height: auto; display: block; margin: 0 auto;"'
-    )
-    // Strip the root <svg>'s fixed width and force width="100%".
-    .replace(/<svg\b([^>]*)>/i, (_match: string, attrs: string) => {
-      const withoutWidth = attrs.replace(/\swidth="[^"]*"/i, "");
-      return `<svg${withoutWidth} width="100%">`;
-    });
+  svg.replace(
+    /style="[^"]*"/i,
+    'style="max-width: 100%; height: auto; display: block; margin: 0 auto;"'
+  );
 
 interface MermaidRendererProps {
   code: string;
