@@ -113,16 +113,6 @@ class GeminiAssignmentSchema(_BaseGeminiSchema):
     keywords: list[str] = Field(default_factory=list)
 
 
-class GeminiCvResumeSchema(_BaseGeminiSchema):
-    full_name_and_headline: str
-    target_role: str = ""
-    professional_summary: str
-    technical_skills: str
-    experience_and_projects: str
-    education_and_certifications: str
-    core_competencies: list[str] = Field(default_factory=list)
-
-
 class GeminiReportSchema(_BaseGeminiSchema):
     title: str
     executive_summary: str
