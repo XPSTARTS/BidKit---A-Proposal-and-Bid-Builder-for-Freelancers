@@ -1,8 +1,18 @@
 from datetime import datetime, timezone
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from enum import Enum
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -46,6 +56,13 @@ ALLOWED_TRANSITIONS: dict[ProposalStatus, set[ProposalStatus]] = {
 
 class Proposal(Base):
     __tablename__ = "proposals"
+    __table_args__ = (
+        Index("ix_proposals_user_updated", "user_id", "updated_at"),
+        CheckConstraint("subtotal >= 0", name="ck_proposals_subtotal_non_negative"),
+        CheckConstraint("discount >= 0", name="ck_proposals_discount_non_negative"),
+        CheckConstraint("tax_rate >= 0 AND tax_rate <= 100", name="ck_proposals_tax_rate_range"),
+        CheckConstraint("total >= 0", name="ck_proposals_total_non_negative"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     user_id: Mapped[int] = mapped_column(
@@ -109,6 +126,13 @@ class Proposal(Base):
         order_by="ProposalItem.sort_order",
     )
 
+    def recalculate_totals(self) -> None:
+        raw_subtotal = sum((item.line_total for item in self.items), Decimal("0.00"))
+        self.subtotal = raw_subtotal.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        taxable = max(Decimal("0.00"), self.subtotal - (self.discount or Decimal("0.00")))
+        tax_amount = taxable * ((self.tax_rate or Decimal("0.00")) / Decimal("100"))
+        self.total = (taxable + tax_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
     def transition_to(self, next_status: ProposalStatus) -> None:
         current = ProposalStatus(self.status)
         if next_status == current:
@@ -129,9 +153,16 @@ class Proposal(Base):
         elif next_status == ProposalStatus.SENT and self.sent_at is None:
             self.sent_at = now
 
+    def __repr__(self) -> str:
+        return f"<Proposal id={self.id} user_id={self.user_id} status={self.status!r}>"
+
 
 class ProposalItem(Base):
     __tablename__ = "proposal_items"
+    __table_args__ = (
+        CheckConstraint("quantity >= 0", name="ck_proposal_items_quantity_non_negative"),
+        CheckConstraint("unit_price >= 0", name="ck_proposal_items_unit_price_non_negative"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     proposal_id: Mapped[int] = mapped_column(
@@ -146,3 +177,12 @@ class ProposalItem(Base):
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
     proposal = relationship("Proposal", back_populates="items")
+
+    @property
+    def line_total(self) -> Decimal:
+        qty = self.quantity or Decimal("0.00")
+        price = self.unit_price or Decimal("0.00")
+        return (qty * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    def __repr__(self) -> str:
+        return f"<ProposalItem id={self.id} proposal_id={self.proposal_id} total={self.line_total}>"
