@@ -203,6 +203,87 @@ def _rich_text_filter(value: str | None) -> str:
     return "\n".join(out)
 
 
+def _cv_rich_text_filter(value: str | None) -> str:
+    """Formats CV entries (**Role** | Org | Dates), bullet lists, and skills tables for WeasyPrint."""
+    if not value:
+        return ""
+
+    escaped = html.escape(value)
+    lines = escaped.splitlines()
+    out: list[str] = []
+    in_list = False
+    table_buffer: list[str] = []
+
+    def close_list() -> None:
+        nonlocal in_list
+        if in_list:
+            out.append("</ul>")
+            in_list = False
+
+    def flush_table() -> None:
+        nonlocal table_buffer
+        if table_buffer:
+            out.append(_render_markdown_table(table_buffer))
+            table_buffer = []
+
+    for raw_line in lines:
+        line = raw_line.strip()
+
+        if line.startswith("|") and line.endswith("|") and line.count("|") >= 2:
+            close_list()
+            table_buffer.append(line)
+            continue
+        elif table_buffer:
+            flush_table()
+
+        if not line:
+            close_list()
+            continue
+
+        # Structured CV Entry Header: **Role/Degree** | Organization | Date Range
+        if line.startswith("**") and "|" in line:
+            close_list()
+            parts = [p.strip() for p in line.split("|")]
+            primary = _format_inline_markdown(parts[0])
+            secondary = _format_inline_markdown(parts[1]) if len(parts) > 1 and parts[1] else ""
+            date_str = _format_inline_markdown(parts[2]) if len(parts) > 2 and parts[2] else ""
+            secondary_html = (
+                f' <span style="color:#475569;font-size:9pt;">&mdash; {secondary}</span>'
+                if secondary
+                else ""
+            )
+            out.append(
+                '<table style="width:100%;border-collapse:collapse;margin:7px 0 2px 0;page-break-after:avoid;">'
+                "<tr>"
+                '<td style="padding:0;text-align:left;vertical-align:baseline;font-size:9.5pt;color:#0f172a;">'
+                f"{primary}{secondary_html}"
+                "</td>"
+                '<td style="padding:0;text-align:right;vertical-align:baseline;white-space:nowrap;'
+                'font-size:8.5pt;font-weight:600;color:#475569;">'
+                f"{date_str}"
+                "</td>"
+                "</tr></table>"
+            )
+            continue
+
+        if line.startswith(("- ", "* ", "• ")):
+            if not in_list:
+                out.append('<ul style="margin:2px 0 7px 16px;padding:0;">')
+                in_list = True
+            out.append(
+                f'<li style="margin-bottom:2.5px;line-height:1.42;color:#1e293b;">'
+                f"{_format_inline_markdown(line[2:].strip())}</li>"
+            )
+            continue
+
+        close_list()
+        out.append(f'<p style="margin:0 0 5px 0;line-height:1.45;">{_format_inline_markdown(line)}</p>')
+
+    close_list()
+    flush_table()
+    return "\n".join(out)
+
+
 class PdfExporter:
     def __init__(self) -> None:
         search_paths = [
@@ -213,6 +294,7 @@ class PdfExporter:
             autoescape=select_autoescape(["html", "xml"]),
         )
         self.env.filters["rich_text"] = _rich_text_filter
+        self.env.filters["cv_rich_text"] = _cv_rich_text_filter
 
     @staticmethod
     def _sanitize_svg(raw_svg: str | None) -> str | None:
@@ -337,7 +419,7 @@ class PdfExporter:
                     return html_files[0]
 
         raise ExportError("No A4 HTML template files found on the server.")
-    
+
     def build_html(
         self,
         proposal: Proposal,

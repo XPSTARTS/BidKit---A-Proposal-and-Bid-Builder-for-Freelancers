@@ -126,17 +126,17 @@
   {% endif %}
 
   <h2 class="cv-section">Professional Summary</h2>
-  <div class="cv-body">{{ proposal.scope | rich_text | safe }}</div>
+  <div class="cv-body">{{ proposal.scope | cv_rich_text | safe }}</div>
 
   <h2 class="cv-section">Technical Skills &amp; Stack</h2>
-  <div class="cv-body">{{ proposal.deliverables | rich_text | safe }}</div>
+  <div class="cv-body">{{ proposal.deliverables | cv_rich_text | safe }}</div>
 
   <h2 class="cv-section">Experience &amp; Key Projects</h2>
-  <div class="cv-body">{{ proposal.timeline | rich_text | safe }}</div>
+  <div class="cv-body">{{ proposal.timeline | cv_rich_text | safe }}</div>
 
   {% include "_diagram_partial.html" %}
 
   <h2 class="cv-section">Education &amp; Certifications</h2>
-  <div class="cv-body">{{ proposal.terms | rich_text | safe }}</div>
+  <div class="cv-body">{{ proposal.terms | cv_rich_text | safe }}</div>
 </body>
 </html>

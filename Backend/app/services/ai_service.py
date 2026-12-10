@@ -405,17 +405,20 @@ class AIService:
                 line for line in context_lines if line.split(":", 1)[-1].strip()
             )
             prompt = (
-                "You are a principal technical consultant writing an executive-ready project or engineering report.\n\n"
-                f"Report Brief:\n{req.project_brief}\n{ref_block}\n"                
-                f"Report Metadata:\n{context_block or 'Executive & technical stakeholders'}\n\n"
+                "You are an executive technical recruiter and resume architect. "
+                "Transform the candidate's background into an ATS-friendly, high-impact single-page A4 CV/Resume. "
+                "NEVER write narrative paragraphs for experience, projects, skills, or education—use structured entries and crisp bullet points.\n\n"
+                f"Candidate Background & Target Role:\n{req.project_brief}{ref_block}\n\n"
+                f"Profile Details:\n{context_block or 'Extract from brief'}\n\n"
                 "Section Requirements:\n"
-                "- title: Clear, authoritative report title\n"
-                "- executive_summary: Executive Summary & Strategic Context\n"
-                "- objectives_and_findings: Scope, Objectives & Key Findings (use structured bullet points)\n"
-                "- architecture_and_analysis: Technical Architecture, Benchmarks & Risk Analysis\n"
-                "- recommendations: Actionable Recommendations & Implementation Roadmap\n"
-                "- key_takeaways: 3-5 concise executive takeaway bullets\n\n"
-                f"{diagram_rules}"
+                "- full_name_and_headline: Candidate full name\n"
+                "- target_role: Target job title\n"
+                "- professional_summary: Crisp 2-3 sentence executive summary highlighting core expertise, tech stack, and measurable impact\n"
+                "- technical_skills: Clean 2-column Markdown table ('| Category | Technologies & Tools |') covering Languages, Frameworks & APIs, Databases & Cloud, and Developer Tools\n"
+                "- experience_entries: 3-5 structured work experience and key technical project entries, each with title_or_role, organization_or_stack, date_range, and 2-4 concise action-verb bullets with concrete technical metrics\n"
+                "- education_entries: Structured degree(s) and key certifications, each with degree_or_cert, institution, year_or_status, and 1-2 concise detail bullets (CGPA, relevant coursework, honors, or credential ID)\n"
+                "- core_competencies: 5-7 concise ATS skill keywords\n\n"
+                f"{cv_diagram_rules}"
             )
             return prompt, GeminiReportSchema
 
@@ -533,12 +536,48 @@ class AIService:
                 merged_meta["target_role"] = parsed.target_role
             if parsed.core_competencies:
                 merged_meta["core_competencies"] = parsed.core_competencies
+
+            exp_blocks: list[str] = []
+            for entry in parsed.experience_entries:
+                header_parts = [f"**{entry.title_or_role.strip()}**"]
+                if entry.organization_or_stack.strip():
+                    header_parts.append(entry.organization_or_stack.strip())
+                if entry.date_range.strip():
+                    header_parts.append(entry.date_range.strip())
+                lines = [" | ".join(header_parts)]
+                for b in entry.bullets:
+                    clean_b = b.strip().lstrip("-•* ").strip()
+                    if clean_b:
+                        lines.append(f"- {clean_b}")
+                exp_blocks.append("\n".join(lines))
+
+            edu_blocks: list[str] = []
+            for edu in parsed.education_entries:
+                header_parts = [f"**{edu.degree_or_cert.strip()}**"]
+                if edu.institution.strip():
+                    header_parts.append(edu.institution.strip())
+                if edu.year_or_status.strip():
+                    header_parts.append(edu.year_or_status.strip())
+                lines = [" | ".join(header_parts)]
+                for d in edu.details:
+                    clean_d = d.strip().lstrip("-•* ").strip()
+                    if clean_d:
+                        lines.append(f"- {clean_d}")
+                edu_blocks.append("\n".join(lines))
+
+            formatted_experience = (
+                "\n\n".join(exp_blocks) if exp_blocks else parsed.experience_and_projects
+            )
+            formatted_education = (
+                "\n\n".join(edu_blocks) if edu_blocks else parsed.education_and_certifications
+            )
+
             return (
                 parsed.full_name_and_headline,
                 parsed.professional_summary,
                 parsed.technical_skills,
-                parsed.experience_and_projects,
-                parsed.education_and_certifications,
+                formatted_experience,
+                formatted_education,
                 merged_meta,
                 [],
                 "USD",
