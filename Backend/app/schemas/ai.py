@@ -151,3 +151,28 @@ class AIParseReferenceResponse(BaseModel):
     char_count: int
     extracted_text: str
     cv_profile: GeminiCvProfileExtractSchema | None = None
+
+class GeminiCvExperienceEntry(BaseModel):
+    title_or_role: str
+    organization_or_stack: str = ""
+    date_range: str = ""
+    bullets: list[str] = Field(default_factory=list)
+
+
+class GeminiCvEducationEntry(BaseModel):
+    degree_or_cert: str
+    institution: str = ""
+    year_or_status: str = ""
+    details: list[str] = Field(default_factory=list)
+
+
+class GeminiCvResumeSchema(_BaseGeminiSchema):
+    full_name_and_headline: str
+    target_role: str = ""
+    professional_summary: str
+    technical_skills: str
+    experience_entries: list[GeminiCvExperienceEntry] = Field(default_factory=list)
+    education_entries: list[GeminiCvEducationEntry] = Field(default_factory=list)
+    experience_and_projects: str = ""
+    education_and_certifications: str = ""
+    core_competencies: list[str] = Field(default_factory=list)

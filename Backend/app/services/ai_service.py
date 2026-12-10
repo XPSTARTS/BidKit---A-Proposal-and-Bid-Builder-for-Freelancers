@@ -34,9 +34,9 @@ from app.schemas.ai import (
     GeminiReportSchema,
     GeminiVisualOnlySchema,
 )
-from app.services.document_parser import extract_reference_text
 from app.schemas.auth import QuotaStatus
 from app.schemas.proposal import ProposalCreate, ProposalItemCreate
+from app.services.document_parser import extract_reference_text
 from app.services.proposal_service import ProposalService
 
 logger = logging.getLogger(__name__)
