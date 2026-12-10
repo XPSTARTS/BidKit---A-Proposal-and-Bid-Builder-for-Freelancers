@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.models.generation_log import GenerationLog
@@ -15,34 +15,34 @@ class GenerationLogRepository:
         one_hour_ago = now - timedelta(hours=1)
         one_day_ago = now - timedelta(days=1)
 
-        hourly_used = self.db.scalar(
-            select(func.count(GenerationLog.id)).where(
-                GenerationLog.user_id == user_id,
-                GenerationLog.created_at >= one_hour_ago,
-            )
-        ) or 0
-
-        daily_used = self.db.scalar(
-            select(func.count(GenerationLog.id)).where(
-                GenerationLog.user_id == user_id,
-                GenerationLog.created_at >= one_day_ago,
-            )
-        ) or 0
-
-        oldest_in_hour = self.db.scalar(
-            select(func.min(GenerationLog.created_at)).where(
-                GenerationLog.user_id == user_id,
-                GenerationLog.created_at >= one_hour_ago,
-            )
+        stmt = select(
+            func.count(
+                case((GenerationLog.created_at >= one_hour_ago, GenerationLog.id))
+            ).label("hourly_used"),
+            func.count(GenerationLog.id).label("daily_used"),
+            func.min(
+                case((GenerationLog.created_at >= one_hour_ago, GenerationLog.created_at))
+            ).label("oldest_in_hour"),
+        ).where(
+            GenerationLog.user_id == user_id,
+            GenerationLog.created_at >= one_day_ago,
         )
 
-        return int(hourly_used), int(daily_used), oldest_in_hour
+        row = self.db.execute(stmt).one()
+        hourly_used = int(row.hourly_used or 0)
+        daily_used = int(row.daily_used or 0)
+        oldest_in_hour: datetime | None = row.oldest_in_hour
+
+        if oldest_in_hour is not None and oldest_in_hour.tzinfo is None:
+            oldest_in_hour = oldest_in_hour.replace(tzinfo=timezone.utc)
+
+        return hourly_used, daily_used, oldest_in_hour
 
     def log_success(self, user_id: int, endpoint: str, model_used: str) -> GenerationLog:
         entry = GenerationLog(
             user_id=user_id,
-            endpoint=endpoint,
-            model_used=model_used,
+            endpoint=endpoint.strip(),
+            model_used=model_used.strip(),
         )
         self.db.add(entry)
         self.db.commit()
