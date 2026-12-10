@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, String
+from sqlalchemy import Boolean, CheckConstraint, DateTime, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -24,6 +24,11 @@ class PlanTier(str, Enum):
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("length(trim(email)) > 0", name="ck_users_email_non_empty"),
+        CheckConstraint("role IN ('freelancer', 'admin')", name="ck_users_valid_role"),
+        CheckConstraint("plan_tier IN ('free', 'premium')", name="ck_users_valid_plan_tier"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
     google_sub: Mapped[str | None] = mapped_column(String(255), unique=True, index=True, nullable=True)
@@ -61,3 +66,17 @@ class User(Base):
         back_populates="owner",
         cascade="all, delete-orphan",
     )
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role == UserRole.ADMIN.value
+
+    @property
+    def is_premium(self) -> bool:
+        return self.plan_tier == PlanTier.PREMIUM.value
+
+    def __repr__(self) -> str:
+        return (
+            f"<User id={self.id} email={self.email!r} "
+            f"role={self.role!r} plan_tier={self.plan_tier!r}>"
+        )
