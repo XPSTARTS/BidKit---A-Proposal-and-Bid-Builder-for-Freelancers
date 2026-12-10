@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, ForeignKey, String, Text
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -13,6 +13,10 @@ if TYPE_CHECKING:
 
 class Client(Base):
     __tablename__ = "clients"
+    __table_args__ = (
+        UniqueConstraint("user_id", "email", name="uq_clients_user_email"),
+        Index("ix_clients_user_created", "user_id", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
     user_id: Mapped[int] = mapped_column(
@@ -44,3 +48,6 @@ class Client(Base):
         back_populates="client",
         cascade="all, delete-orphan",
     )
+
+    def __repr__(self) -> str:
+        return f"<Client id={self.id} user_id={self.user_id} email={self.email!r}>"
