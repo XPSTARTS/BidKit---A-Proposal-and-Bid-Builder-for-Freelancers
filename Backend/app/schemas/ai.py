@@ -17,6 +17,14 @@ class AISuggestedItem(BaseModel):
     unit_price: Decimal = Field(default=Decimal("0.00"), ge=0)
     milestone_date: str | None = None
 
+    @field_validator("description")
+    @classmethod
+    def _strip_description(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Item description cannot be blank.")
+        return cleaned
+
 
 class GeminiSuggestedItem(BaseModel):
     description: str
@@ -24,12 +32,30 @@ class GeminiSuggestedItem(BaseModel):
     unit_price: float = 0.0
     milestone_date: str = ""
 
+    @field_validator("quantity", mode="before")
+    @classmethod
+    def _clamp_quantity(cls, value: Any) -> float:
+        try:
+            num = float(value)
+        except (TypeError, ValueError):
+            return 1.0
+        return num if num > 0 else 1.0
+
+    @field_validator("unit_price", mode="before")
+    @classmethod
+    def _clamp_unit_price(cls, value: Any) -> float:
+        try:
+            num = float(value)
+        except (TypeError, ValueError):
+            return 0.0
+        return max(0.0, num)
+
 
 class AIGenerateProposalRequest(BaseModel):
     doc_type: DocumentType = DocumentType.PROPOSAL
     project_brief: str = Field(..., min_length=10, max_length=6000)
-    client_id: int | None = None
-    template_id: int | None = None
+    client_id: int | None = Field(default=None, ge=1)
+    template_id: int | None = Field(default=None, ge=1)
     pricing_type: PricingType = PricingType.FIXED
     budget_hint: Decimal | None = Field(default=None, gt=0)
     currency: str = Field(default="USD", min_length=3, max_length=10)
@@ -37,6 +63,22 @@ class AIGenerateProposalRequest(BaseModel):
     diagram_style: DiagramStyle = "auto"
     metadata_json: dict[str, Any] = Field(default_factory=dict)
     save_as_draft: bool = False
+
+    @field_validator("project_brief")
+    @classmethod
+    def _strip_project_brief(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 10:
+            raise ValueError("project_brief must contain at least 10 non-whitespace characters.")
+        return cleaned
+
+    @field_validator("currency")
+    @classmethod
+    def _normalize_currency(cls, value: str) -> str:
+        cleaned = value.strip().upper()
+        if len(cleaned) < 3:
+            raise ValueError("currency must be at least 3 characters.")
+        return cleaned
 
 
 class AIGenerateProposalResponse(BaseModel):
@@ -48,7 +90,7 @@ class AIGenerateProposalResponse(BaseModel):
     timeline: str
     terms: str
     metadata_json: dict[str, Any] = Field(default_factory=dict)
-    visual_necessity_score: int
+    visual_necessity_score: int = Field(ge=0, le=10)
     visual_type: str
     diagram_code: str | None
     visual_reason: str
@@ -66,12 +108,17 @@ class AIRegenerateVisualRequest(BaseModel):
     timeline: str = Field(default="", max_length=4000)
     visual_mode: VisualMode = "mermaid"
     diagram_style: DiagramStyle = "auto"
-    current_diagram_code: str | None = None
+    current_diagram_code: str | None = Field(default=None, max_length=10000)
     instructions: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("title", "scope")
+    @classmethod
+    def _strip_required_text(cls, value: str) -> str:
+        return value.strip()
 
 
 class AIRegenerateVisualResponse(BaseModel):
-    visual_necessity_score: int
+    visual_necessity_score: int = Field(ge=0, le=10)
     visual_type: str
     diagram_code: str | None
     visual_reason: str
@@ -84,7 +131,24 @@ class _BaseGeminiSchema(BaseModel):
     diagram_code: str = ""
     visual_reason: str = ""
 
-    @field_validator("diagram_code", "visual_reason", "visual_type", mode="before")
+    @field_validator("visual_necessity_score", mode="before")
+    @classmethod
+    def _clamp_score(cls, value: Any) -> int:
+        try:
+            score = int(round(float(value)))
+        except (TypeError, ValueError):
+            return 5
+        return max(0, min(10, score))
+
+    @field_validator("visual_type", mode="before")
+    @classmethod
+    def _normalize_visual_type(cls, value: Any) -> str:
+        if value is None:
+            return "none"
+        cleaned = str(value).strip().lower()
+        return cleaned if cleaned in {"mermaid", "ascii", "none"} else "none"
+
+    @field_validator("diagram_code", "visual_reason", mode="before")
     @classmethod
     def _coerce_none_to_str(cls, value: Any) -> str:
         return "" if value is None else str(value)
