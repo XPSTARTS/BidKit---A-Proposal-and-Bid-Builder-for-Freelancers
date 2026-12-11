@@ -21,6 +21,10 @@ def test_admin_login_and_invalid_password(client: TestClient) -> None:
 
 
 def test_google_login_refresh_and_logout(client: TestClient, mock_google_verify) -> None:
+    # Refresh before login fails cleanly with 401
+    unauth_refresh = client.post("/api/v1/auth/refresh")
+    assert unauth_refresh.status_code == 401
+
     mock_google_verify("google-sub-zain", "zain@example.com", "Zain Ul Abideen")
     login_res = client.post("/api/v1/auth/google", json={"id_token": "mock-google-jwt"})
     assert login_res.status_code == 200
@@ -33,6 +37,10 @@ def test_google_login_refresh_and_logout(client: TestClient, mock_google_verify)
 
     logout_res = client.post("/api/v1/auth/logout")
     assert logout_res.status_code == 200
+
+    # Refresh after logout is rejected because the cookie was cleared
+    post_logout_refresh = client.post("/api/v1/auth/refresh")
+    assert post_logout_refresh.status_code == 401
 
 
 def test_multi_tenant_client_and_proposal_isolation(
@@ -72,6 +80,94 @@ def test_multi_tenant_client_and_proposal_isolation(
         ).status_code
         == 403
     )
+
+    # Fetch an active template ID and create a proposal as Freelancer A
+    templates_res = client.get("/api/v1/templates", headers=freelancer_a_headers)
+    assert templates_res.status_code == 200
+    template_id = templates_res.json()[0]["id"]
+
+    create_proposal = client.post(
+        "/api/v1/proposals",
+        headers=freelancer_a_headers,
+        json={
+            "client_id": alice_client_id,
+            "template_id": template_id,
+            "title": "Acme API Modernization",
+            "scope": "Migrate legacy REST endpoints to FastAPI.",
+            "deliverables": "- API Service\n- Test Suite",
+            "timeline": "3 weeks",
+            "terms": "50% upfront, 50% on delivery.",
+            "pricing_type": "fixed",
+            "tax_rate": 0,
+            "discount": 0,
+            "items": [
+                {
+                    "description": "Backend Engineering",
+                    "quantity": 1,
+                    "unit_price": 2500,
+                    "sort_order": 0,
+                }
+            ],
+        },
+    )
+    assert create_proposal.status_code == 201
+    alice_proposal_id = create_proposal.json()["id"]
+
+    # Freelancer B cannot read, modify, export, or delete Freelancer A's proposal
+    assert (
+        client.get(
+            f"/api/v1/proposals/{alice_proposal_id}", headers=freelancer_b_headers
+        ).status_code
+        == 403
+    )
+    assert (
+        client.patch(
+            f"/api/v1/proposals/{alice_proposal_id}",
+            headers=freelancer_b_headers,
+            json={"title": "Unauthorized Edit"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            f"/api/v1/proposals/{alice_proposal_id}/export-pdf",
+            headers=freelancer_b_headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.delete(
+            f"/api/v1/proposals/{alice_proposal_id}", headers=freelancer_b_headers
+        ).status_code
+        == 403
+    )
+
+    # Freelancer B cannot attach Freelancer A's client to a new proposal
+    cross_tenant_create = client.post(
+        "/api/v1/proposals",
+        headers=freelancer_b_headers,
+        json={
+            "client_id": alice_client_id,
+            "template_id": template_id,
+            "title": "Cross-Tenant Client Attachment",
+            "scope": "Attempt to bind another user's client.",
+            "deliverables": "- Deliverable",
+            "timeline": "1 week",
+            "terms": "Net 15",
+            "pricing_type": "fixed",
+            "tax_rate": 0,
+            "discount": 0,
+            "items": [
+                {
+                    "description": "Service",
+                    "quantity": 1,
+                    "unit_price": 500,
+                    "sort_order": 0,
+                }
+            ],
+        },
+    )
+    assert cross_tenant_create.status_code in (403, 404)
 
 
 def test_admin_inspection_and_tier_control(
