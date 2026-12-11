@@ -77,6 +77,15 @@ def test_proposal_pricing_live_text_only_and_pdf_export(
     )
     assert bad_status.status_code == 409
 
+    # HTML preview renders updated title and returns text/html
+    preview_res = client.get(
+        f"/api/v1/proposals/{proposal_id}/preview-html",
+        headers=freelancer_a_headers,
+    )
+    assert preview_res.status_code == 200
+    assert "text/html" in preview_res.headers["content-type"]
+    assert "Enterprise Payment Gateway Integration" in preview_res.text
+
     # Export A4 PDF via WeasyPrint -> returns real %PDF bytes & marks status Exported
     pdf_res = client.get(
         f"/api/v1/proposals/{proposal_id}/export-pdf",
@@ -90,6 +99,22 @@ def test_proposal_pricing_live_text_only_and_pdf_export(
         f"/api/v1/proposals/{proposal_id}", headers=freelancer_a_headers
     ).json()
     assert updated["status"] == "Exported"
+
+    # Exported can revert back to Draft, then re-export before sending
+    revert_res = client.post(
+        f"/api/v1/proposals/{proposal_id}/status",
+        headers=freelancer_a_headers,
+        json={"status": "Draft"},
+    )
+    assert revert_res.status_code == 200
+    assert revert_res.json()["status"] == "Draft"
+
+    re_export = client.post(
+        f"/api/v1/proposals/{proposal_id}/status",
+        headers=freelancer_a_headers,
+        json={"status": "Exported"},
+    )
+    assert re_export.status_code == 200
 
     # Transition Exported -> Sent -> Won
     sent_res = client.post(
@@ -114,3 +139,60 @@ def test_proposal_pricing_live_text_only_and_pdf_export(
     )
     assert won_res.status_code == 200
     assert won_res.json()["status"] == "Won"
+
+    # Terminal state Won rejects any further transitions with 409 Conflict
+    terminal_check = client.post(
+        f"/api/v1/proposals/{proposal_id}/status",
+        headers=freelancer_a_headers,
+        json={"status": "Lost"},
+    )
+    assert terminal_check.status_code == 409
+
+
+def test_proposal_item_recalculation_and_discount_clamping(
+    client: TestClient,
+    freelancer_b_headers: dict[str, str],
+) -> None:
+    client_id, template_id = _seed_client_and_template(client, freelancer_b_headers)
+
+    create_res = client.post(
+        "/api/v1/proposals",
+        headers=freelancer_b_headers,
+        json={
+            "client_id": client_id,
+            "template_id": template_id,
+            "title": "Security Audit Retainer",
+            "scope": "Conduct OWASP Top 10 penetration testing and remediation review.",
+            "deliverables": "- Penetration test report\n- Patch verification",
+            "timeline": "2 weeks",
+            "terms": "100% upon report sign-off.",
+            "pricing_type": "fixed",
+            "tax_rate": 15,
+            "discount": 500,
+            "items": [
+                {"description": "Audit Phase 1", "quantity": 1, "unit_price": 300}
+            ],
+        },
+    )
+    assert create_res.status_code == 201
+    data = create_res.json()
+    proposal_id = data["id"]
+    # Discount (500) exceeds subtotal (300) -> total must clamp to 0.00, never negative
+    assert data["subtotal"] == "300.00"
+    assert data["total"] == "0.00"
+
+    # Update items & discount -> (3 * 400 = 1200) - 200 = 1000 + 15% tax = 1150.00
+    patch_res = client.patch(
+        f"/api/v1/proposals/{proposal_id}",
+        headers=freelancer_b_headers,
+        json={
+            "discount": 200,
+            "items": [
+                {"description": "Full Audit & Remediation", "quantity": 3, "unit_price": 400}
+            ],
+        },
+    )
+    assert patch_res.status_code == 200
+    updated = patch_res.json()
+    assert updated["subtotal"] == "1200.00"
+    assert updated["total"] == "1150.00"
