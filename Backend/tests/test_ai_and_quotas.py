@@ -32,6 +32,18 @@ def _mock_gemini_payload(score: int, visual_type: str, diagram_code: str | None)
     )
 
 
+def _install_fake_genai(monkeypatch: pytest.MonkeyPatch, payload_box: dict[str, str]) -> None:
+    class FakeModels:
+        def generate_content(self, **_kwargs):
+            return SimpleNamespace(parsed=None, text=payload_box["text"])
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            self.models = FakeModels()
+
+    monkeypatch.setattr(genai, "Client", FakeClient)
+
+
 def test_smart_visual_gatekeeper_and_hourly_quota(
     client: TestClient,
     freelancer_a_headers: dict[str, str],
@@ -46,16 +58,7 @@ def test_smart_visual_gatekeeper_and_hourly_quota(
             diagram_code="flowchart LR\n  A-->B",
         )
     }
-
-    class FakeModels:
-        def generate_content(self, **_kwargs):
-            return SimpleNamespace(parsed=None, text=current_response["text"])
-
-    class FakeClient:
-        def __init__(self, **_kwargs):
-            self.models = FakeModels()
-
-    monkeypatch.setattr(genai, "Client", FakeClient)
+    _install_fake_genai(monkeypatch, current_response)
 
     # 1. Low necessity score (4/10) in auto mode -> Gatekeeper strips diagram
     res_1 = client.post(
@@ -134,3 +137,83 @@ def test_smart_visual_gatekeeper_and_hourly_quota(
     )
     assert after_upgrade.status_code == 200
     assert after_upgrade.json()["quota"]["plan_tier"] == "premium"
+
+
+def test_visual_mode_none_overrides_high_necessity_score(
+    client: TestClient,
+    freelancer_a_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-api-key")
+    current_response = {
+        "text": _mock_gemini_payload(
+            score=10,
+            visual_type="mermaid",
+            diagram_code="flowchart TD\n  Start --> End",
+        )
+    }
+    _install_fake_genai(monkeypatch, current_response)
+
+    res = client.post(
+        "/api/v1/ai/generate-proposal",
+        headers=freelancer_a_headers,
+        json={
+            "project_brief": "Build a distributed payment reconciliation engine with retry queues.",
+            "pricing_type": "fixed",
+            "visual_mode": "none",
+            "save_as_draft": False,
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["visual_type"] == "none"
+    assert body["diagram_code"] is None
+
+
+def test_generate_proposal_save_as_draft_persists_document(
+    client: TestClient,
+    freelancer_b_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-api-key")
+    current_response = {
+        "text": _mock_gemini_payload(
+            score=3,
+            visual_type="none",
+            diagram_code=None,
+        )
+    }
+    _install_fake_genai(monkeypatch, current_response)
+
+    res = client.post(
+        "/api/v1/ai/generate-proposal",
+        headers=freelancer_b_headers,
+        json={
+            "project_brief": "Develop a custom inventory management portal with PostgreSQL and FastAPI.",
+            "pricing_type": "fixed",
+            "visual_mode": "auto",
+            "save_as_draft": True,
+        },
+    )
+    assert res.status_code == 200
+    data = res.json()
+    saved_id = data.get("saved_proposal_id") or (data.get("proposal") or {}).get("id")
+    assert saved_id is not None
+
+    list_res = client.get("/api/v1/proposals", headers=freelancer_b_headers)
+    assert list_res.status_code == 200
+    proposals = list_res.json()
+    assert any(p["id"] == saved_id and p["status"] == "Draft" for p in proposals)
+
+
+def test_generate_proposal_requires_authentication(client: TestClient) -> None:
+    res = client.post(
+        "/api/v1/ai/generate-proposal",
+        json={
+            "project_brief": "Unauthorized proposal generation attempt.",
+            "pricing_type": "fixed",
+            "visual_mode": "auto",
+            "save_as_draft": False,
+        },
+    )
+    assert res.status_code == 401
