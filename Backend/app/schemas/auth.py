@@ -1,27 +1,49 @@
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class GoogleAuthRequest(BaseModel):
-    id_token: str
+    id_token: str = Field(..., min_length=10, description="Google OAuth ID token")
+
+    @field_validator("id_token")
+    @classmethod
+    def _strip_id_token(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 10:
+            raise ValueError("id_token must not be blank.")
+        return cleaned
 
 
 class AdminLoginRequest(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(..., min_length=1, max_length=256)
+
+    @field_validator("email")
+    @classmethod
+    def _normalize_email(cls, value: EmailStr) -> str:
+        return str(value).strip().lower()
+
 
 class GitHubAuthRequest(BaseModel):
-    code: str = Field(..., min_length=4, description="Temporary OAuth code from GitHub callback")
-    redirect_uri: str | None = None
+    code: str = Field(..., min_length=4, max_length=256, description="Temporary OAuth code from GitHub callback")
+    redirect_uri: str | None = Field(default=None, max_length=512)
+
+    @field_validator("code")
+    @classmethod
+    def _strip_code(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 4:
+            raise ValueError("OAuth code must be at least 4 characters.")
+        return cleaned
 
 
 class QuotaStatus(BaseModel):
     plan_tier: str
-    hourly_used: int
-    hourly_limit: int
-    daily_used: int
-    daily_limit: int
+    hourly_used: int = Field(ge=0)
+    hourly_limit: int = Field(ge=0)
+    daily_used: int = Field(ge=0)
+    daily_limit: int = Field(ge=0)
 
 
 class UserResponse(BaseModel):
